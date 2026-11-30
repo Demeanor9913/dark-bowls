@@ -56,3 +56,9 @@ export function longDate(key: DateKey): string {
     timeZone: 'UTC',
   });
 }
+
+/** The first day of the week holding a date. weekStart: 0 = Sunday … 6 = Saturday. */
+export function weekStartOf(key: DateKey, weekStart: number): DateKey {
+  const dow = new Date(toUtc(key)).getUTCDay();
+  return addDays(key, -((dow - weekStart + 7) % 7));
+}

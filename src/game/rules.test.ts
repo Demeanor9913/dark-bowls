@@ -1,18 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import type { Day, Settings } from '../data/types';
-import { addDays, clockFrom, daysBetween, minutesOf, type Clock } from './dates';
+import type { Character, Day, Settings } from '../data/types';
+import { addDays, clockFrom, daysBetween, minutesOf, weekStartOf, type Clock } from './dates';
 import {
   actions,
   bandFor,
   blankDay,
   checkIn,
   closeKitchen,
+  flasksLeftNow,
   inCheckInWindow,
   judgeCalories,
-  lapsedDays,
   openPastDates,
+  passTime,
   pledge,
+  raiseFlask,
+  type State,
 } from './rules';
+import { newCharacter } from './souls';
 
 const settings: Settings = {
   calorieTarget: 2000,
@@ -23,7 +27,7 @@ const settings: Settings = {
   weekStart: 1,
 };
 
-const TODAY = '2026-11-30';
+const TODAY = '2026-11-30'; // a Monday
 const at = (time: string, date = TODAY): Clock => ({ date, minutes: minutesOf(time) });
 const morning = at('08:00');
 const evening = at('20:30');
@@ -32,6 +36,18 @@ const day = (date: string, extra: Partial<Day> = {}): Day => ({
   ...blankDay(date, settings),
   ...extra,
 });
+
+const state = (days: Day[] = [], character: Partial<Character> = {}): State => ({
+  days,
+  character: { ...newCharacter(), ...character },
+});
+
+const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
+  if (!r.ok) throw new Error(`expected ok: ${JSON.stringify(r)}`);
+  return r as Extract<T, { ok: true }>;
+};
+
+const noFlask = (calorieTarget = 2000) => ({ calorieTarget, flask: false });
 
 describe('dates', () => {
   it('steps across month, year and the clocks going back', () => {
@@ -46,6 +62,15 @@ describe('dates', () => {
   it('reads the local clock', () => {
     expect(clockFrom(new Date(2026, 10, 30, 20, 5))).toEqual({ date: TODAY, minutes: 1205 });
     expect(clockFrom(new Date(2026, 10, 30, 0, 0))).toEqual({ date: TODAY, minutes: 0 });
+  });
+
+  it('finds the start of the week', () => {
+    expect(weekStartOf('2026-11-30', 1)).toBe('2026-11-30');
+    expect(weekStartOf('2026-12-06', 1)).toBe('2026-11-30');
+    expect(weekStartOf('2026-12-07', 1)).toBe('2026-12-07');
+    expect(weekStartOf('2026-12-02', 0)).toBe('2026-11-29');
+    expect(weekStartOf('2026-12-04', 5)).toBe('2026-12-04');
+    expect(weekStartOf('2026-12-03', 5)).toBe('2026-11-27');
   });
 });
 
@@ -81,52 +106,116 @@ describe('the bowl', () => {
 });
 
 describe('pledge', () => {
-  it('kindles a new day with the targets of the day', () => {
-    const result = pledge(undefined, settings, morning, 2000);
-    expect(result).toEqual({ ok: true, day: day(TODAY, { pledged: true }) });
+  it('kindles a new day and carries its souls', () => {
+    const r = ok(pledge(state(), settings, morning, noFlask()));
+    expect(r.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 50 }));
+    expect(r.character.carriedSouls).toBe(50);
+    expect(r.character.bankedSouls).toBe(0);
   });
 
   it('keeps a different measure for this day alone', () => {
-    const result = pledge(undefined, settings, morning, 2300);
-    expect(result.ok && result.day.calorieTarget).toBe(2300);
+    expect(ok(pledge(state(), settings, morning, noFlask(2300))).day.calorieTarget).toBe(2300);
   });
 
   it('can be made once', () => {
-    expect(pledge(day(TODAY, { pledged: true }), settings, morning, 2000).ok).toBe(false);
+    const s = state([day(TODAY, { pledged: true })]);
+    expect(pledge(s, settings, morning, noFlask()).ok).toBe(false);
   });
 
   it('closes when the kitchen closes', () => {
-    expect(pledge(undefined, settings, at('19:59'), 2000).ok).toBe(true);
-    expect(pledge(undefined, settings, at('20:00'), 2000).ok).toBe(false);
+    expect(pledge(state(), settings, at('19:59'), noFlask()).ok).toBe(true);
+    expect(pledge(state(), settings, at('20:00'), noFlask()).ok).toBe(false);
   });
 
   it('cannot reopen a day at rest', () => {
-    expect(pledge(day(TODAY, { outcome: 'under' }), settings, morning, 2000).ok).toBe(false);
+    const s = state([day(TODAY, { outcome: 'under' })]);
+    expect(pledge(s, settings, morning, noFlask()).ok).toBe(false);
   });
 
   it.each([0, -5, 1999.5, NaN, 20001])('refuses a measure of %d', (target) => {
-    expect(pledge(undefined, settings, morning, target).ok).toBe(false);
+    expect(pledge(state(), settings, morning, noFlask(target)).ok).toBe(false);
+  });
+});
+
+describe('flasks', () => {
+  it('start each week full', () => {
+    expect(flasksLeftNow(state(), settings, morning)).toBe(2);
+  });
+
+  it('can be raised with the pledge', () => {
+    const r = ok(pledge(state(), settings, morning, { calorieTarget: 2000, flask: true }));
+    expect(r.day.flaskUsed).toBe(true);
+    expect(r.character.flasksLeft).toBe(1);
+    expect(flasksLeftNow(state([r.day]), settings, morning)).toBe(1);
+  });
+
+  it('can be raised later, before the kitchen closes', () => {
+    const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50 });
+    const r = ok(raiseFlask(s, settings, at('18:00')));
+    expect(r.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 50, flaskUsed: true }));
+    expect(r.character).toEqual({ ...s.character, flasksLeft: 1 });
+  });
+
+  it('are never raised after the meal', () => {
+    expect(raiseFlask(state(), settings, evening).ok).toBe(false);
+    expect(raiseFlask(state([day(TODAY, { outcome: 'onTarget' })]), settings, morning).ok).toBe(
+      false,
+    );
+  });
+
+  it('are raised once a day', () => {
+    expect(raiseFlask(state([day(TODAY, { flaskUsed: true })]), settings, morning).ok).toBe(false);
+  });
+
+  it('run dry after two in a week, and refill on its first day', () => {
+    const spent = [
+      day('2026-11-30', { flaskUsed: true, outcome: 'onTarget' }),
+      day('2026-12-02', { flaskUsed: true, outcome: 'onTarget' }),
+    ];
+    const sunday = at('08:00', '2026-12-06');
+    expect(flasksLeftNow(state(spent), settings, sunday)).toBe(0);
+    expect(raiseFlask(state(spent), settings, sunday).ok).toBe(false);
+    expect(
+      pledge(state(spent), settings, sunday, { calorieTarget: 2000, flask: true }).ok,
+    ).toBe(false);
+
+    const monday = at('08:00', '2026-12-07');
+    expect(flasksLeftNow(state(spent), settings, monday)).toBe(2);
+    expect(raiseFlask(state(spent), settings, monday).ok).toBe(true);
+  });
+
+  it('refill on the day chosen in settings', () => {
+    const spent = [
+      day('2026-12-01', { flaskUsed: true, outcome: 'onTarget' }),
+      day('2026-12-02', { flaskUsed: true, outcome: 'onTarget' }),
+    ];
+    const friday = { ...settings, weekStart: 5 };
+    expect(flasksLeftNow(state(spent), friday, at('08:00', '2026-12-03'))).toBe(0);
+    expect(flasksLeftNow(state(spent), friday, at('08:00', '2026-12-04'))).toBe(2);
   });
 });
 
 describe('kitchen closed', () => {
-  it('opens at the checkpoint time', () => {
-    expect(closeKitchen(undefined, settings, at('19:59')).ok).toBe(false);
-    const result = closeKitchen(day(TODAY, { pledged: true }), settings, at('20:00'));
-    expect(result).toEqual({ ok: true, day: day(TODAY, { pledged: true, checkpointDone: true }) });
+  it('opens at the checkpoint time and carries its souls', () => {
+    expect(closeKitchen(state(), settings, at('19:59')).ok).toBe(false);
+    const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50 });
+    const r = ok(closeKitchen(s, settings, at('20:00')));
+    expect(r.day).toEqual(day(TODAY, { pledged: true, checkpointDone: true, soulsEarned: 100 }));
+    expect(r.character.carriedSouls).toBe(100);
   });
 
   it('follows the checkpoint time in settings', () => {
     const early = { ...settings, checkpointTime: '18:30' };
-    expect(closeKitchen(undefined, early, at('18:30')).ok).toBe(true);
+    expect(closeKitchen(state(), early, at('18:30')).ok).toBe(true);
   });
 
   it('can be tapped once', () => {
-    expect(closeKitchen(day(TODAY, { checkpointDone: true }), settings, evening).ok).toBe(false);
+    const s = state([day(TODAY, { checkpointDone: true })]);
+    expect(closeKitchen(s, settings, evening).ok).toBe(false);
   });
 
   it('is taken on trust without a pledge', () => {
-    expect(closeKitchen(undefined, settings, evening).ok).toBe(true);
+    expect(ok(closeKitchen(state(), settings, evening)).day.soulsEarned).toBe(50);
   });
 });
 
@@ -135,56 +224,79 @@ describe('check-in', () => {
 
   it('judges the day against its own measure', () => {
     const pledged = day(TODAY, { pledged: true, calorieTarget: 2500 });
-    const result = checkIn(pledged, TODAY, settings, evening, entry);
-    expect(result.ok).toBe(true);
-    if (!result.ok) return;
+    const r = ok(checkIn(state([pledged]), TODAY, settings, evening, entry));
     // 1,950 is inside 2,000's band but under 2,500's floor of 2,250.
-    expect(result.verdict.outcome).toBe('under');
-    expect(result.verdict.band).toEqual({ floor: 2250, brim: 2625 });
-    expect(result.day).toEqual({ ...pledged, calories: 1950, protein: 150, outcome: 'under' });
+    expect(r.verdict.outcome).toBe('under');
+    expect(r.verdict.band).toEqual({ floor: 2250, brim: 2625 });
+    expect(r.day).toMatchObject({ calories: 1950, protein: 150, outcome: 'under' });
   });
 
-  it('holds the bowl inside the band', () => {
-    const result = checkIn(undefined, TODAY, settings, evening, entry);
-    expect(result.ok && result.verdict.outcome).toBe('onTarget');
-    expect(result.ok && result.day.calorieTarget).toBe(2000);
+  it('holds the bowl inside the band and banks the day', () => {
+    const s = state([day(TODAY, { pledged: true, checkpointDone: true, soulsEarned: 100 })], {
+      carriedSouls: 100,
+    });
+    const r = ok(checkIn(s, TODAY, settings, evening, entry));
+    expect(r.verdict.outcome).toBe('onTarget');
+    // 100 carried + 200 for the day + 50 for protein.
+    expect(r.verdict.souls.banked).toBe(350);
+    expect(r.day.soulsEarned).toBe(350);
+    expect(r.character).toMatchObject({ bankedSouls: 350, carriedSouls: 0, unbrokenDays: 1 });
   });
 
-  it('overflows above the brim', () => {
-    const result = checkIn(undefined, TODAY, settings, evening, { calories: 2101, protein: 0 });
-    expect(result.ok && result.verdict.outcome).toBe('overflow');
+  it('overflows above the brim and drops what was carried', () => {
+    const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], {
+      carriedSouls: 50,
+      bankedSouls: 900,
+      unbrokenDays: 4,
+    });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2101, protein: 200 }));
+    expect(r.verdict.outcome).toBe('overflow');
+    expect(r.character).toMatchObject({
+      bankedSouls: 900,
+      carriedSouls: 0,
+      droppedSouls: 50,
+      unbrokenDays: 0,
+    });
   });
 
   it('lets a flask carry a heavier day', () => {
-    const flask = day(TODAY, { flaskUsed: true });
-    const result = checkIn(flask, TODAY, settings, evening, { calories: 2400, protein: 0 });
-    expect(result.ok && result.verdict.outcome).toBe('onTarget');
+    const s = state([day(TODAY, { flaskUsed: true })]);
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2400, protein: 0 }));
+    expect(r.verdict.outcome).toBe('onTarget');
+    expect(r.verdict.flaskUsed).toBe(true);
   });
 
   it('marks protein met at or above its target', () => {
-    const hit = checkIn(undefined, TODAY, settings, evening, { calories: 2000, protein: 140 });
-    const miss = checkIn(undefined, TODAY, settings, evening, { calories: 2000, protein: 139 });
-    expect(hit.ok && hit.verdict.proteinHit).toBe(true);
-    expect(miss.ok && miss.verdict.proteinHit).toBe(false);
+    const hit = ok(checkIn(state(), TODAY, settings, evening, { calories: 2000, protein: 140 }));
+    const miss = ok(checkIn(state(), TODAY, settings, evening, { calories: 2000, protein: 139 }));
+    expect(hit.verdict.proteinHit).toBe(true);
+    expect(miss.verdict.proteinHit).toBe(false);
   });
 
   it('is open any time on the day itself', () => {
-    expect(checkIn(undefined, TODAY, settings, at('00:01'), entry).ok).toBe(true);
+    expect(checkIn(state(), TODAY, settings, at('00:01'), entry).ok).toBe(true);
   });
 
   it('accepts a day up to two days late', () => {
-    expect(checkIn(undefined, '2026-11-28', settings, morning, entry).ok).toBe(true);
-    expect(checkIn(undefined, '2026-11-27', settings, morning, entry).ok).toBe(false);
+    expect(checkIn(state(), '2026-11-28', settings, morning, entry).ok).toBe(true);
+    expect(checkIn(state(), '2026-11-27', settings, morning, entry).ok).toBe(false);
+  });
+
+  it('takes days in order, oldest first', () => {
+    const s = state([day('2026-11-28', { pledged: true })]);
+    expect(checkIn(s, '2026-11-29', settings, morning, entry).ok).toBe(false);
+    expect(checkIn(s, TODAY, settings, morning, entry).ok).toBe(false);
+    expect(checkIn(s, '2026-11-28', settings, morning, entry).ok).toBe(true);
   });
 
   it('refuses a day not yet come', () => {
-    expect(checkIn(undefined, '2026-12-01', settings, morning, entry).ok).toBe(false);
+    expect(checkIn(state(), '2026-12-01', settings, morning, entry).ok).toBe(false);
     expect(inCheckInWindow('2026-12-01', morning)).toBe(false);
   });
 
   it('cannot judge a day twice', () => {
-    const done = day(TODAY, { outcome: 'onTarget', calories: 2000, protein: 140 });
-    expect(checkIn(done, TODAY, settings, evening, entry).ok).toBe(false);
+    const s = state([day(TODAY, { outcome: 'onTarget', calories: 2000, protein: 140 })]);
+    expect(checkIn(s, TODAY, settings, evening, entry).ok).toBe(false);
   });
 
   it.each([
@@ -195,18 +307,51 @@ describe('check-in', () => {
     { calories: 1950, protein: -1 },
     { calories: 1950, protein: 1001 },
   ])('refuses %j', (bad) => {
-    expect(checkIn(undefined, TODAY, settings, evening, bad).ok).toBe(false);
+    expect(checkIn(state(), TODAY, settings, evening, bad).ok).toBe(false);
   });
 
   it('takes a day of nothing on trust, as under', () => {
-    const result = checkIn(undefined, TODAY, settings, evening, { calories: 0, protein: 0 });
-    expect(result.ok && result.verdict.outcome).toBe('under');
+    const r = ok(checkIn(state(), TODAY, settings, evening, { calories: 0, protein: 0 }));
+    expect(r.verdict.outcome).toBe('under');
+  });
+});
+
+describe('a week at the fire', () => {
+  it('plays through pledges, a miss and a reclaim', () => {
+    let s = state();
+    const live = (date: string, kcal: number) => {
+      const am = at('08:00', date);
+      const pm = at('20:30', date);
+      const p = ok(pledge(s, settings, am, noFlask()));
+      s = { days: [...s.days, p.day], character: p.character };
+      const k = ok(closeKitchen(s, settings, pm));
+      s = { days: [...s.days.filter((d) => d.date !== date), k.day], character: k.character };
+      const c = ok(checkIn(s, date, settings, pm, { calories: kcal, protein: 150 }));
+      s = { days: [...s.days.filter((d) => d.date !== date), c.day], character: c.character };
+      return c.verdict.souls;
+    };
+
+    // Day 1: 300 + protein 50 = 350, no bonus yet.
+    expect(live('2026-11-30', 2000).banked).toBe(350);
+    // Day 2: +5% for one day unbroken = 367.5, rounded to 368.
+    expect(live('2026-12-01', 2000)).toMatchObject({ banked: 368, bonusPercent: 5 });
+    // Day 3: overflow. 100 carried is dropped; the run ends.
+    expect(live('2026-12-02', 2600)).toMatchObject({ dropped: 100, unbrokenDays: 0 });
+    expect(s.character).toMatchObject({ bankedSouls: 718, droppedSouls: 100 });
+    // Day 4: held. 350 banked, the 100 reclaimed, the run starts again.
+    expect(live('2026-12-03', 2000)).toMatchObject({ banked: 350, reclaimed: 100, unbrokenDays: 1 });
+    expect(s.character).toMatchObject({
+      bankedSouls: 1168,
+      carriedSouls: 0,
+      droppedSouls: 0,
+      unbrokenDays: 1,
+    });
   });
 });
 
 describe('days that pass', () => {
   it('writes nothing before the first day', () => {
-    expect(lapsedDays([], settings, morning)).toEqual([]);
+    expect(passTime(state(), settings, morning).days).toEqual([]);
     expect(openPastDates([], morning)).toEqual([]);
   });
 
@@ -225,22 +370,35 @@ describe('days that pass', () => {
       day('2026-11-25', { pledged: true, checkpointDone: true }),
       day('2026-11-27', { outcome: 'overflow' }),
     ];
-    const lapsed = lapsedDays(days, settings, morning);
-    expect(lapsed).toEqual([
+    expect(passTime(state(days), settings, morning).days).toEqual([
       day('2026-11-25', { pledged: true, checkpointDone: true, outcome: 'unlogged' }),
       day('2026-11-26', { outcome: 'unlogged' }),
     ]);
   });
 
+  it('lets carried souls fade, loses dropped souls and ends the run', () => {
+    const days = [day('2026-11-26', { pledged: true, soulsEarned: 50 })];
+    const s = state(days, { carriedSouls: 50, droppedSouls: 120, bankedSouls: 400, unbrokenDays: 6 });
+    const p = passTime(s, settings, morning);
+    expect(p.lost).toBe(120);
+    expect(p.days[0]?.soulsEarned).toBe(0);
+    expect(p.character).toMatchObject({
+      bankedSouls: 400,
+      carriedSouls: 0,
+      droppedSouls: 0,
+      unbrokenDays: 0,
+    });
+  });
+
   it('leaves the late window alone', () => {
     const days = [day('2026-11-28', { pledged: true })];
-    expect(lapsedDays(days, settings, morning)).toEqual([]);
+    expect(passTime(state(days), settings, morning).days).toEqual([]);
   });
 
   it('is settled once written', () => {
     const days = [day('2026-11-20', { outcome: 'onTarget' })];
-    const first = lapsedDays(days, settings, morning);
-    expect(first.map((d) => d.date)).toEqual([
+    const first = passTime(state(days), settings, morning);
+    expect(first.days.map((d) => d.date)).toEqual([
       '2026-11-21',
       '2026-11-22',
       '2026-11-23',
@@ -249,27 +407,34 @@ describe('days that pass', () => {
       '2026-11-26',
       '2026-11-27',
     ]);
-    expect(lapsedDays([...days, ...first], settings, morning)).toEqual([]);
+    const again = passTime(state([...days, ...first.days]), settings, morning);
+    expect(again.days).toEqual([]);
   });
 });
 
 describe('what comes next', () => {
   it('asks for a pledge first thing', () => {
-    expect(actions([], settings, morning)).toEqual([
+    expect(actions(state(), settings, morning)).toEqual([
       { kind: 'pledge' },
       { kind: 'checkIn', date: TODAY, today: true },
     ]);
   });
 
-  it('waits for the kitchen to close once pledged', () => {
-    expect(actions([day(TODAY, { pledged: true })], settings, morning)).toEqual([
+  it('waits for the kitchen to close once pledged, and offers a flask', () => {
+    expect(actions(state([day(TODAY, { pledged: true })]), settings, morning)).toEqual([
       { kind: 'awaitKitchen', time: '20:00' },
+      { kind: 'raiseFlask' },
       { kind: 'checkIn', date: TODAY, today: true },
     ]);
   });
 
+  it('offers no flask once one is raised', () => {
+    const s = state([day(TODAY, { pledged: true, flaskUsed: true })]);
+    expect(actions(s, settings, morning).map((a) => a.kind)).toEqual(['awaitKitchen', 'checkIn']);
+  });
+
   it('closes the kitchen in the evening, pledged or not', () => {
-    expect(actions([], settings, evening)).toEqual([
+    expect(actions(state(), settings, evening)).toEqual([
       { kind: 'closeKitchen' },
       { kind: 'checkIn', date: TODAY, today: true },
     ]);
@@ -277,22 +442,21 @@ describe('what comes next', () => {
 
   it('calls you to the fire once the kitchen is closed', () => {
     const today = day(TODAY, { pledged: true, checkpointDone: true });
-    expect(actions([today], settings, evening)).toEqual([
+    expect(actions(state([today]), settings, evening)).toEqual([
       { kind: 'checkIn', date: TODAY, today: true },
     ]);
   });
 
-  it('puts yesterday before today', () => {
-    const days = [day('2026-11-29', { pledged: true })];
-    expect(actions(days, settings, morning)).toEqual([
-      { kind: 'checkIn', date: '2026-11-29', today: false },
+  it('offers only the oldest open day for check-in', () => {
+    const days = [day('2026-11-28', { pledged: true })];
+    expect(actions(state(days), settings, morning)).toEqual([
+      { kind: 'checkIn', date: '2026-11-28', today: false },
       { kind: 'pledge' },
-      { kind: 'checkIn', date: TODAY, today: true },
     ]);
   });
 
   it('rests once today is judged', () => {
     const days = [day('2026-11-29', { outcome: 'onTarget' }), day(TODAY, { outcome: 'onTarget' })];
-    expect(actions(days, settings, evening)).toEqual([]);
+    expect(actions(state(days), settings, evening)).toEqual([]);
   });
 });

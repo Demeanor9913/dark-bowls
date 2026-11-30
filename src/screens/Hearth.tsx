@@ -1,18 +1,28 @@
 import { useState } from 'react';
 import { Bowl } from '../components/Bowl';
-import type { Day, Settings } from '../data/types';
+import type { Character, Day, Settings } from '../data/types';
+import { config } from '../game/config';
 import { daysBetween, longDate, type Clock, type DateKey } from '../game/dates';
-import { actions, bandFor, closeKitchen, type Action } from '../game/rules';
+import {
+  actions,
+  bandFor,
+  closeKitchen,
+  flasksLeftNow,
+  raiseFlask,
+  type Action,
+  type State,
+  type Step,
+} from '../game/rules';
 
-const kcal = (n: number) => n.toLocaleString('en-GB');
+const n = (v: number) => v.toLocaleString('en-GB');
 
 interface Props {
   settings: Settings | null;
-  days: Day[];
+  state: State;
   clock: Clock;
-  /** Days just written down as unlogged. */
-  lapsed: number;
-  onKeep: (day: Day) => Promise<void>;
+  /** Days just written down as unlogged, and dropped souls lost with them. */
+  lapsed: { days: number; lost: number };
+  onKeep: (day: Day, character: Character) => Promise<void>;
 }
 
 function whenLabel(date: DateKey, clock: Clock): string {
@@ -31,8 +41,16 @@ const RESULT: Record<string, string> = {
   under: 'The bowl was left unfilled.',
 };
 
-export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
+function lapsedNote(lapsed: Props['lapsed']): string {
+  if (lapsed.days === 0) return '';
+  const days = lapsed.days === 1 ? 'A day' : `${lapsed.days} days`;
+  const lost = lapsed.lost > 0 ? ` The ${n(lapsed.lost)} souls you dropped went with them.` : '';
+  return `${days} slipped past the fire unrecorded.${lost}`;
+}
+
+export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
   const [note, setNote] = useState('');
+  const [confirmFlask, setConfirmFlask] = useState(false);
 
   if (!settings) {
     return (
@@ -47,25 +65,34 @@ export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
     );
   }
 
-  const today = days.find((d) => d.date === clock.date);
+  const measure: Settings = settings;
+  const { character } = state;
+  const today = state.days.find((d) => d.date === clock.date);
   const target = today?.calorieTarget ?? settings.calorieTarget;
-  const protein = today?.proteinTarget ?? settings.proteinTarget;
-  const band = bandFor(target, settings, today?.flaskUsed ?? false);
-  const list = actions(days, settings, clock);
-  const [primary, ...rest] = list;
+  const flask = today?.flaskUsed ?? false;
+  const band = bandFor(target, settings, flask);
+  const flasks = flasksLeftNow(state, settings, clock);
+  const [primary, ...rest] = actions(state, settings, clock);
 
-  async function onCloseKitchen() {
-    const step = closeKitchen(today, settings!, clock);
+  async function keep(step: Step, done: string) {
     if (!step.ok) {
       setNote(step.reason);
       return;
     }
     try {
-      await onKeep(step.day);
-      setNote('The kitchen is sealed. Nothing more tonight.');
+      await onKeep(step.day, step.character);
+      setNote(done);
     } catch {
       setNote('It could not be kept. Try again.');
     }
+  }
+
+  const onCloseKitchen = () =>
+    keep(closeKitchen(state, measure, clock), 'The kitchen is sealed. Nothing more tonight.');
+
+  async function onRaiseFlask() {
+    setConfirmFlask(false);
+    await keep(raiseFlask(state, measure, clock), 'A flask is raised. The brim is higher today.');
   }
 
   function primaryButton(a: Action | undefined) {
@@ -101,6 +128,8 @@ export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
             {a.today ? 'Rest at the fire' : `Rest for ${whenLabel(a.date, clock)}`}
           </a>
         );
+      case 'raiseFlask':
+        return null;
     }
   }
 
@@ -108,6 +137,12 @@ export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
     switch (a.kind) {
       case 'pledge':
         return <a href="#/pledge">Kindle today’s hearth</a>;
+      case 'raiseFlask':
+        return (
+          <button type="button" className="link" onClick={() => setConfirmFlask(true)}>
+            Raise a flask
+          </button>
+        );
       case 'checkIn':
         return (
           <a href={restHref(a)}>
@@ -121,6 +156,7 @@ export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
 
   const kindled = today?.pledged ?? false;
   const sealed = today?.checkpointDone ?? false;
+  const quiet = rest.map((a) => [a, quietLink(a)] as const).filter(([, link]) => link);
 
   return (
     <div className="stack hearth">
@@ -137,44 +173,92 @@ export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
                 ? 'The kitchen is closed.'
                 : 'The hearth is cold.'}
       </p>
+
+      <p className="measure-line">
+        <span>
+          {n(target)} <small>kcal</small>
+        </span>
+        <span className="measure-band">
+          held {n(band.floor)} – {n(band.brim)}
+          {flask && <span className="flask-mark"> · flask raised</span>}
+        </span>
+      </p>
+
       <dl className="measure">
         <div>
-          <dt>The measure</dt>
-          <dd>
-            {kcal(target)} <small>kcal</small>
+          <dt>Souls banked</dt>
+          <dd>{n(character.bankedSouls)}</dd>
+        </div>
+        <div>
+          <dt>Carried</dt>
+          <dd className={character.carriedSouls > 0 ? 'carried' : undefined}>
+            {n(character.carriedSouls)}
           </dd>
         </div>
         <div>
-          <dt>Held between</dt>
+          <dt>Unbroken</dt>
           <dd>
-            {kcal(band.floor)} – {kcal(band.brim)}
+            {n(character.unbrokenDays)} <small>{character.unbrokenDays === 1 ? 'day' : 'days'}</small>
           </dd>
         </div>
         <div>
-          <dt>Protein</dt>
-          <dd>
-            {kcal(protein)} <small>g</small>
+          <dt>Flasks</dt>
+          <dd aria-label={`${flasks} of ${config.flasks.perWeek} flasks left this week`}>
+            <Flasks left={flasks} />
           </dd>
-        </div>
-        <div>
-          <dt>Kitchen closes</dt>
-          <dd>{settings.checkpointTime}</dd>
         </div>
       </dl>
+
+      {character.droppedSouls > 0 && (
+        <p className="dropped">
+          {n(character.droppedSouls)} souls lie where you dropped them. Hold the next bowl to
+          reclaim them.
+        </p>
+      )}
+
       {primaryButton(primary)}
-      {rest.length > 0 && (
+
+      {confirmFlask && (
+        <div className="confirm calm" role="alertdialog" aria-label="Raise a flask">
+          <p>
+            A flask lifts today’s brim to {n(bandFor(target, settings, true).brim)} kcal. Raise it
+            before the meal, never after. {flasks === 1 ? 'It is the last this week.' : ''}
+          </p>
+          <div className="pair">
+            <button className="button" type="button" onClick={onRaiseFlask}>
+              Raise it
+            </button>
+            <button className="button" type="button" onClick={() => setConfirmFlask(false)}>
+              Leave it
+            </button>
+          </div>
+        </div>
+      )}
+
+      {quiet.length > 0 && !confirmFlask && (
         <ul className="quiet-links">
-          {rest.map((a) => {
-            const link = quietLink(a);
-            return link && <li key={a.kind === 'checkIn' ? a.date : a.kind}>{link}</li>;
-          })}
+          {quiet.map(([a, link]) => (
+            <li key={a.kind === 'checkIn' ? a.date : a.kind}>{link}</li>
+          ))}
         </ul>
       )}
+
       <p className="note" role="status">
-        {note ||
-          (lapsed > 0 &&
-            `${lapsed === 1 ? 'A day' : `${lapsed} days`} slipped past the fire unrecorded.`)}
+        {note || lapsedNote(lapsed)}
       </p>
     </div>
+  );
+}
+
+function Flasks({ left }: { left: number }) {
+  return (
+    <span className="flasks" aria-hidden="true">
+      {Array.from({ length: config.flasks.perWeek }, (_, i) => (
+        <svg key={i} viewBox="0 0 20 28" className={i < left ? 'flask full' : 'flask'}>
+          <path d="M7 2h6v6l5 8v6a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4v-6l5-8z" />
+          {i < left && <path className="fill" d="M3.5 17h13v5a2.5 2.5 0 0 1-2.5 2.5H6A2.5 2.5 0 0 1 3.5 22z" />}
+        </svg>
+      ))}
+    </span>
   );
 }

@@ -22,11 +22,13 @@ export const config = {
     proteinHit: 50,
   },
 
-  /** Days an overflow's dropped souls wait to be reclaimed. */
-  droppedSoulsReclaimDays: 1,
+  // Dropped souls have one day to be reclaimed: the next on-target day banks
+  // them, the next overflow or unlogged day loses them. See src/game/souls.ts.
 
+  /** Bonus on an on-target day for each day of the run before it. */
   unbroken: { bonusPercentPerDay: 5, bonusCapPercent: 50 },
 
+  /** Flasks refill on the first day of the week (Settings: week begins). */
   flasks: { perWeek: 2, extraPercentOfTarget: 20 },
 
   boss: { rewardMultiplier: 3 },
