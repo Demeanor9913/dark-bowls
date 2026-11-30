@@ -344,3 +344,141 @@ input[aria-invalid='true'] {
 .confirm .pair {
   grid-template-columns: 1fr;
 }
+
+/* Daily loop */
+
+.dateline {
+  text-align: center;
+  color: var(--ash);
+  font-style: italic;
+  margin-top: -0.75rem;
+}
+
+.day-state {
+  text-align: center;
+  color: var(--ash);
+  font-style: italic;
+  margin-top: -0.75rem;
+}
+
+.quiet-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: -0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.quiet-links a,
+.quiet-back {
+  color: var(--ash);
+  font-size: 1.0625rem;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.25em;
+}
+
+.quiet-back {
+  align-self: center;
+  padding: 0.5rem 1rem;
+}
+
+.error:empty {
+  display: none;
+}
+
+/* Result banner */
+
+.banner {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  width: 100%;
+  padding: calc(env(safe-area-inset-top) + 2rem) calc(env(safe-area-inset-right) + 1.5rem)
+    calc(env(safe-area-inset-bottom) + 2rem) calc(env(safe-area-inset-left) + 1.5rem);
+  border: 0;
+  background: radial-gradient(ellipse at 50% 45%, #171512, #050504 70%);
+  color: var(--bone);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  animation: banner-in 2.4s ease both;
+}
+
+@keyframes banner-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.banner:focus-visible {
+  outline: none;
+}
+
+.banner-rule {
+  display: block;
+  width: min(80%, 22rem);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--line) 20%, var(--line) 80%, transparent);
+}
+
+.banner-title {
+  font-size: clamp(1.75rem, 8vw, 3.25rem);
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: 0.16em;
+  /* Letter-spacing trails the last letter; pull it back so the word centres. */
+  margin-right: -0.16em;
+  text-transform: uppercase;
+  animation: title-in 3.2s ease both;
+}
+
+@keyframes title-in {
+  from {
+    opacity: 0;
+    letter-spacing: 0.3em;
+  }
+}
+
+.banner-onTarget .banner-title {
+  color: var(--gold);
+  text-shadow: 0 0 1.5rem rgba(168, 138, 74, 0.35);
+}
+
+.banner-overflow .banner-title {
+  color: var(--ember);
+  text-shadow: 0 0 1.5rem rgba(180, 83, 42, 0.3);
+}
+
+.banner-under .banner-title {
+  color: var(--ash);
+}
+
+.banner-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  max-width: 22rem;
+  margin-top: 0.75rem;
+  color: var(--ash);
+  font-size: 1.125rem;
+  font-style: italic;
+  animation: banner-in 2.4s 1.4s ease both;
+}
+
+.banner-hint {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + 2rem);
+  color: var(--ash-dim);
+  font-size: 0.8125rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  animation: banner-in 2s 3s ease both;
+}

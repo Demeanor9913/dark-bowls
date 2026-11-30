@@ -1,36 +1,39 @@
-import type { Settings } from '../data/types';
+import { useState } from 'react';
+import { Bowl } from '../components/Bowl';
+import type { Day, Settings } from '../data/types';
+import { daysBetween, longDate, type Clock, type DateKey } from '../game/dates';
+import { actions, bandFor, closeKitchen, type Action } from '../game/rules';
 
 const kcal = (n: number) => n.toLocaleString('en-GB');
 
-function Bowl({ lit }: { lit: boolean }) {
-  return (
-    <svg className="bowl" viewBox="0 0 240 180" role="img" aria-label="The Bowl">
-      {lit && (
-        <g className="ember">
-          <path d="M120 22c13 18 20 30 20 42a20 20 0 0 1-40 0c0-12 7-24 20-42z" fill="var(--ember)" />
-          <path d="M120 46c6 8 9 14 9 19a9 9 0 0 1-18 0c0-5 3-11 9-19z" fill="var(--gold)" />
-        </g>
-      )}
-      <path
-        d="M40 82h160c0 44-32 74-80 74s-80-30-80-74z"
-        fill="var(--surface)"
-        stroke="var(--ash)"
-        strokeWidth="3"
-        strokeLinejoin="round"
-      />
-      <path d="M32 82h176" stroke={lit ? 'var(--gold)' : 'var(--ash-dim)'} strokeWidth="4" strokeLinecap="round" />
-      <path
-        d="M96 156h48l7 12H89z"
-        fill="var(--surface)"
-        stroke="var(--ash)"
-        strokeWidth="3"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+interface Props {
+  settings: Settings | null;
+  days: Day[];
+  clock: Clock;
+  /** Days just written down as unlogged. */
+  lapsed: number;
+  onKeep: (day: Day) => Promise<void>;
 }
 
-export function Hearth({ settings }: { settings: Settings | null }) {
+function whenLabel(date: DateKey, clock: Clock): string {
+  const late = daysBetween(date, clock.date);
+  if (late === 0) return 'today';
+  if (late === 1) return 'yesterday';
+  return longDate(date).split(' ')[0] ?? date;
+}
+
+const restHref = (a: Extract<Action, { kind: 'checkIn' }>) =>
+  a.today ? '#/rest' : `#/rest/${a.date}`;
+
+const RESULT: Record<string, string> = {
+  onTarget: 'The bowl held.',
+  overflow: 'The bowl overflowed.',
+  under: 'The bowl was left unfilled.',
+};
+
+export function Hearth({ settings, days, clock, lapsed, onKeep }: Props) {
+  const [note, setNote] = useState('');
+
   if (!settings) {
     return (
       <div className="stack hearth">
@@ -44,30 +47,113 @@ export function Hearth({ settings }: { settings: Settings | null }) {
     );
   }
 
-  const floor = Math.round((settings.calorieTarget * settings.bandLow) / 100);
-  const brim = Math.round((settings.calorieTarget * settings.bandHigh) / 100);
+  const today = days.find((d) => d.date === clock.date);
+  const target = today?.calorieTarget ?? settings.calorieTarget;
+  const protein = today?.proteinTarget ?? settings.proteinTarget;
+  const band = bandFor(target, settings, today?.flaskUsed ?? false);
+  const list = actions(days, settings, clock);
+  const [primary, ...rest] = list;
+
+  async function onCloseKitchen() {
+    const step = closeKitchen(today, settings!, clock);
+    if (!step.ok) {
+      setNote(step.reason);
+      return;
+    }
+    try {
+      await onKeep(step.day);
+      setNote('The kitchen is sealed. Nothing more tonight.');
+    } catch {
+      setNote('It could not be kept. Try again.');
+    }
+  }
+
+  function primaryButton(a: Action | undefined) {
+    if (!a) {
+      return (
+        <button className="button primary" disabled>
+          The fire is tended
+        </button>
+      );
+    }
+    switch (a.kind) {
+      case 'pledge':
+        return (
+          <a className="button primary" href="#/pledge">
+            Kindle the hearth
+          </a>
+        );
+      case 'awaitKitchen':
+        return (
+          <button className="button primary" disabled>
+            Kitchen closes at {a.time}
+          </button>
+        );
+      case 'closeKitchen':
+        return (
+          <button className="button primary" type="button" onClick={onCloseKitchen}>
+            Close the kitchen
+          </button>
+        );
+      case 'checkIn':
+        return (
+          <a className="button primary" href={restHref(a)}>
+            {a.today ? 'Rest at the fire' : `Rest for ${whenLabel(a.date, clock)}`}
+          </a>
+        );
+    }
+  }
+
+  function quietLink(a: Action) {
+    switch (a.kind) {
+      case 'pledge':
+        return <a href="#/pledge">Kindle today’s hearth</a>;
+      case 'checkIn':
+        return (
+          <a href={restHref(a)}>
+            {a.today ? 'Rest at the fire now' : `Rest for ${whenLabel(a.date, clock)}`}
+          </a>
+        );
+      default:
+        return null;
+    }
+  }
+
+  const kindled = today?.pledged ?? false;
+  const sealed = today?.checkpointDone ?? false;
 
   return (
     <div className="stack hearth">
       <h1 className="title">Dark Bowls</h1>
-      <Bowl lit />
+      <Bowl lit={kindled} />
+      <p className="day-state" aria-live="polite">
+        {today?.outcome
+          ? RESULT[today.outcome]
+          : kindled && sealed
+            ? 'The hearth is kindled. The kitchen is closed.'
+            : kindled
+              ? 'The hearth is kindled.'
+              : sealed
+                ? 'The kitchen is closed.'
+                : 'The hearth is cold.'}
+      </p>
       <dl className="measure">
         <div>
           <dt>The measure</dt>
           <dd>
-            {kcal(settings.calorieTarget)} <small>kcal</small>
+            {kcal(target)} <small>kcal</small>
           </dd>
         </div>
         <div>
           <dt>Held between</dt>
           <dd>
-            {kcal(floor)} – {kcal(brim)}
+            {kcal(band.floor)} – {kcal(band.brim)}
           </dd>
         </div>
         <div>
           <dt>Protein</dt>
           <dd>
-            {kcal(settings.proteinTarget)} <small>g</small>
+            {kcal(protein)} <small>g</small>
           </dd>
         </div>
         <div>
@@ -75,10 +161,20 @@ export function Hearth({ settings }: { settings: Settings | null }) {
           <dd>{settings.checkpointTime}</dd>
         </div>
       </dl>
-      <button className="button primary" disabled>
-        The hearth waits
-      </button>
-      <p className="hint">The measure is set. The pledge arrives with the next build.</p>
+      {primaryButton(primary)}
+      {rest.length > 0 && (
+        <ul className="quiet-links">
+          {rest.map((a) => {
+            const link = quietLink(a);
+            return link && <li key={a.kind === 'checkIn' ? a.date : a.kind}>{link}</li>;
+          })}
+        </ul>
+      )}
+      <p className="note" role="status">
+        {note ||
+          (lapsed > 0 &&
+            `${lapsed === 1 ? 'A day' : `${lapsed} days`} slipped past the fire unrecorded.`)}
+      </p>
     </div>
   );
 }
