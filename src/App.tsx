@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Banner } from './components/Banner';
-import { loadDays, loadSettings, requestPersistence, saveDays } from './data/db';
-import type { Day, Settings } from './data/types';
+import { loadCharacter, loadDays, loadSettings, requestPersistence, saveProgress } from './data/db';
+import type { Character, Day, Settings } from './data/types';
 import { clockFrom, type Clock, type DateKey } from './game/dates';
-import { lapsedDays, type Verdict } from './game/rules';
+import { passTime, type State, type Verdict } from './game/rules';
+import { flasksLeft, newCharacter } from './game/souls';
 import { CheckIn } from './screens/CheckIn';
 import { Hearth } from './screens/Hearth';
 import { Pledge } from './screens/Pledge';
@@ -28,7 +29,13 @@ const routeKey = (r: Route) => (r.name === 'rest' ? `rest-${r.date ?? ''}` : r.n
 
 type Loaded =
   | { status: 'loading' }
-  | { status: 'ready'; settings: Settings | null; days: Day[]; lapsed: number }
+  | {
+      status: 'ready';
+      settings: Settings | null;
+      state: State;
+      /** Days just written down as unlogged, and dropped souls lost with them. */
+      lapsed: { days: number; lost: number };
+    }
   | { status: 'failed' };
 
 const sameClock = (a: Clock, b: Clock) => a.date === b.date && a.minutes === b.minutes;
@@ -67,13 +74,33 @@ export function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [settings, days] = await Promise.all([loadSettings(), loadDays()]);
-      // Days that slipped past the late window are written down as unlogged.
-      const lapsed = settings ? lapsedDays(days, settings, clockFrom(new Date())) : [];
-      await saveDays(lapsed);
+      const [settings, days, stored] = await Promise.all([
+        loadSettings(),
+        loadDays(),
+        loadCharacter(),
+      ]);
+      let character = stored ?? newCharacter();
+      let lapsed = { days: 0, lost: 0 };
       const merged = new Map(days.map((d) => [d.date, d]));
-      for (const d of lapsed) merged.set(d.date, d);
-      setLoaded({ status: 'ready', settings, days: [...merged.values()], lapsed: lapsed.length });
+      // Days that slipped past the late window are written down as unlogged.
+      if (settings) {
+        const passage = passTime({ days, character }, settings, clockFrom(new Date()));
+        if (passage.days.length > 0) {
+          await saveProgress(passage.days, passage.character);
+          character = passage.character;
+          lapsed = { days: passage.days.length, lost: passage.lost };
+          for (const d of passage.days) merged.set(d.date, d);
+        }
+        // Flasks are counted from the days; the character keeps a copy for backups.
+        const left = flasksLeft([...merged.values()], clockFrom(new Date()).date, settings.weekStart);
+        character = { ...character, flasksLeft: left };
+      }
+      setLoaded({
+        status: 'ready',
+        settings,
+        state: { days: [...merged.values()], character },
+        lapsed,
+      });
     } catch {
       setLoaded({ status: 'failed' });
     }
@@ -83,10 +110,10 @@ export function App() {
     void reload();
   }, [reload, clock.date]);
 
-  /** Keeps a changed day, then shows the world as it now stands. */
+  /** Keeps a changed day and the character, then shows the world as it now stands. */
   const keepDay = useCallback(
-    async (day: Day) => {
-      await saveDays([day]);
+    async (day: Day, character: Character) => {
+      await saveProgress([day], character);
       requestPersistence();
       await reload();
     },
@@ -94,8 +121,8 @@ export function App() {
   );
 
   const onJudged = useCallback(
-    async (day: Day, v: Verdict) => {
-      await keepDay(day);
+    async (day: Day, character: Character, v: Verdict) => {
+      await keepDay(day, character);
       setVerdict(v);
       setRoute({ name: 'hearth' });
       window.location.replace('#/');
@@ -121,26 +148,26 @@ export function App() {
         {ready && route.name === 'hearth' && (
           <Hearth
             settings={ready.settings}
-            days={ready.days}
+            state={ready.state}
             clock={clock}
             lapsed={ready.lapsed}
             onKeep={keepDay}
           />
         )}
         {ready?.settings && route.name === 'pledge' && (
-          <Pledge settings={ready.settings} days={ready.days} clock={clock} onKeep={keepDay} />
+          <Pledge settings={ready.settings} state={ready.state} clock={clock} onKeep={keepDay} />
         )}
         {ready?.settings && route.name === 'rest' && (
           <CheckIn
             settings={ready.settings}
-            days={ready.days}
+            state={ready.state}
             clock={clock}
             date={route.date ?? clock.date}
             onJudged={onJudged}
           />
         )}
         {ready && !ready.settings && (route.name === 'pledge' || route.name === 'rest') && (
-          <Hearth settings={null} days={[]} clock={clock} lapsed={0} onKeep={keepDay} />
+          <Hearth settings={null} state={ready.state} clock={clock} lapsed={ready.lapsed} onKeep={keepDay} />
         )}
         {ready && route.name === 'settings' && (
           <SettingsScreen settings={ready.settings} onChanged={reload} />

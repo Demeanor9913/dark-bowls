@@ -1,7 +1,17 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { backupFilename, buildBackup, parseBackup } from './backup';
-import { loadAll, loadDays, loadSettings, replaceAll, saveDays, saveSettings } from './db';
+import {
+  loadAll,
+  loadCharacter,
+  loadDays,
+  loadSettings,
+  replaceAll,
+  saveDays,
+  saveProgress,
+  saveSettings,
+} from './db';
+import { newCharacter } from '../game/souls';
 import { validateSettings } from './settings';
 import type { AppData, Day, Settings } from './types';
 
@@ -123,5 +133,17 @@ describe('day storage', () => {
       { ...day, soulsEarned: 0 },
       { ...day, date: '2026-12-01', outcome: null },
     ]);
+  });
+});
+
+describe('progress', () => {
+  it('saves days and the character together', async () => {
+    await replaceAll({ settings, days: [], character: null });
+    expect(await loadCharacter()).toBeNull();
+    const character = { ...newCharacter(), bankedSouls: 350, unbrokenDays: 1 };
+    await saveProgress([day], character);
+    expect(await loadCharacter()).toEqual(character);
+    expect(await loadDays()).toEqual([day]);
+    expect((await loadAll()).character).toEqual(character);
   });
 });

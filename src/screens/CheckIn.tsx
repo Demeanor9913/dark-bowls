@@ -1,21 +1,21 @@
 import { useState, type FormEvent } from 'react';
 import { NumberField, parseWhole } from '../components/NumberField';
-import type { Day, Settings } from '../data/types';
+import type { Character, Day, Settings } from '../data/types';
 import { daysBetween, longDate, type Clock, type DateKey } from '../game/dates';
-import { bandFor, checkIn, inCheckInWindow, type Verdict } from '../game/rules';
+import { bandFor, checkIn, inCheckInWindow, openPastDates, type State, type Verdict } from '../game/rules';
 
 const kcal = (n: number) => n.toLocaleString('en-GB');
 
 interface Props {
   settings: Settings;
-  days: Day[];
+  state: State;
   clock: Clock;
   date: DateKey;
-  onJudged: (day: Day, verdict: Verdict) => Promise<void>;
+  onJudged: (day: Day, character: Character, verdict: Verdict) => Promise<void>;
 }
 
-export function CheckIn({ settings, days, clock, date, onJudged }: Props) {
-  const day = days.find((d) => d.date === date);
+export function CheckIn({ settings, state, clock, date, onJudged }: Props) {
+  const day = state.days.find((d) => d.date === date);
   const [calories, setCalories] = useState('');
   const [protein, setProtein] = useState('');
   const [error, setError] = useState('');
@@ -24,12 +24,17 @@ export function CheckIn({ settings, days, clock, date, onJudged }: Props) {
   const late = daysBetween(date, clock.date);
   const heading = late === 0 ? 'Today' : late === 1 ? 'Yesterday' : longDate(date);
 
-  if (day?.outcome || !inCheckInWindow(date, clock)) {
+  const earlier = openPastDates(state.days, clock).some((d) => d < date);
+  if (day?.outcome || !inCheckInWindow(date, clock) || earlier) {
     return (
       <div className="stack">
         <h1 className="title">Rest at the fire</h1>
         <p className="lede">
-          {day?.outcome ? 'This day is already at rest.' : 'This day has passed beyond the fire.'}
+          {day?.outcome
+            ? 'This day is already at rest.'
+            : earlier
+              ? 'An earlier day waits at the fire first.'
+              : 'This day has passed beyond the fire.'}
         </p>
         <a className="button" href="#/">
           Return
@@ -43,7 +48,7 @@ export function CheckIn({ settings, days, clock, date, onJudged }: Props) {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = checkIn(day, date, settings, clock, {
+    const result = checkIn(state, date, settings, clock, {
       calories: parseWhole(calories),
       protein: parseWhole(protein),
     });
@@ -53,7 +58,7 @@ export function CheckIn({ settings, days, clock, date, onJudged }: Props) {
     }
     setBusy(true);
     try {
-      await onJudged(result.day, result.verdict);
+      await onJudged(result.day, result.character, result.verdict);
     } catch {
       setError('It could not be kept. Try again.');
       setBusy(false);
@@ -76,7 +81,9 @@ export function CheckIn({ settings, days, clock, date, onJudged }: Props) {
         Bring the day’s totals.
         <br />
         <span className="hint">
-          Held between {kcal(band.floor)} and {kcal(band.brim)} kcal.
+          Held between {kcal(band.floor)} and {kcal(band.brim)} kcal
+          {day?.flaskUsed ? ', with a flask' : ''}.
+          {(day?.soulsEarned ?? 0) > 0 && ` ${kcal(day!.soulsEarned)} souls carried.`}
         </span>
       </p>
       <div className="pair">

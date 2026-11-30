@@ -3,38 +3,69 @@
 import type { Verdict } from './rules';
 
 const n = (v: number) => v.toLocaleString('en-GB');
+const souls = (v: number) => `${n(v)} ${v === 1 ? 'soul' : 'souls'}`;
 
 export interface BannerText {
   title: string;
   lines: string[];
+  /** The souls part, shown apart from the day's numbers. */
+  soulLines: string[];
+}
+
+function runLine(days: number): string {
+  return days === 1 ? 'A new run begins.' : `Unbroken, ${n(days)} days.`;
 }
 
 export function bannerFor(v: Verdict): BannerText {
+  const s = v.souls;
   const protein = v.proteinHit
     ? 'Your strength was fed.'
     : `Protein fell short, ${n(v.protein)} of ${n(v.proteinTarget)} g.`;
 
   switch (v.outcome) {
-    case 'onTarget':
+    case 'onTarget': {
+      const soulLines = [
+        `${souls(s.banked)} banked${s.bonusPercent > 0 ? `, ${s.bonusPercent}% for the run` : ''}.`,
+      ];
+      if (s.reclaimed > 0) soulLines.push(`${souls(s.reclaimed)} reclaimed from the dark.`);
+      soulLines.push(runLine(s.unbrokenDays));
       return {
         title: 'Bowl held',
-        lines: [`${n(v.calories)} of ${n(v.calorieTarget)} kcal. The measure was kept.`, protein],
+        lines: [
+          v.flaskUsed
+            ? `${n(v.calories)} kcal, held by a raised flask.`
+            : `${n(v.calories)} of ${n(v.calorieTarget)} kcal. The measure was kept.`,
+          protein,
+        ],
+        soulLines,
       };
-    case 'overflow':
+    }
+    case 'overflow': {
+      const soulLines: string[] = [];
+      if (s.dropped > 0) soulLines.push(`${souls(s.dropped)} dropped. Hold the next bowl to reclaim them.`);
+      if (s.lost > 0) soulLines.push(`The ${souls(s.lost)} dropped before are gone.`);
+      soulLines.push('Your banked souls are safe.');
       return {
         title: 'Overflowed',
         lines: [
           `${n(v.calories)} kcal. The bowl ran over by ${n(v.calories - v.band.brim)}.`,
           'The fire still burns. Tomorrow it can be filled true.',
         ],
+        soulLines,
       };
-    case 'under':
+    }
+    case 'under': {
+      const soulLines =
+        s.banked > 0 ? [`${souls(s.banked)} kept. Nothing more is won.`] : ['Nothing is won.'];
+      if (s.unbrokenDays > 0) soulLines.push(`The run holds at ${n(s.unbrokenDays)}.`);
       return {
         title: 'Bowl unfilled',
         lines: [
           `${n(v.calories)} kcal, below the floor of ${n(v.band.floor)}.`,
-          'Nothing is won by an empty bowl, and nothing is lost.',
+          'An empty bowl earns nothing, and loses nothing.',
         ],
+        soulLines,
       };
+    }
   }
 }

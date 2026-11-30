@@ -17,13 +17,18 @@ export function Banner({ verdict, onClose }: { verdict: Verdict; onClose: () => 
       type="button"
       className={`banner banner-${verdict.outcome}`}
       onClick={onClose}
-      aria-label={`${text.title}. ${text.lines.join(' ')} Tap to return.`}
+      aria-label={`${text.title}. ${[...text.lines, ...text.soulLines].join(' ')} Tap to return.`}
     >
       <span className="banner-rule" aria-hidden="true" />
       <span className="banner-title">{text.title}</span>
       <span className="banner-rule" aria-hidden="true" />
       <span className="banner-lines">
         {text.lines.map((line) => (
+          <span key={line}>{line}</span>
+        ))}
+      </span>
+      <span className="banner-souls">
+        {text.soulLines.map((line) => (
           <span key={line}>{line}</span>
         ))}
       </span>

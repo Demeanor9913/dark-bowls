@@ -106,3 +106,19 @@ export async function saveDays(days: Day[]): Promise<void> {
   for (const day of days) store.put(day);
   await committed(tx);
 }
+
+export async function loadCharacter(): Promise<Character | null> {
+  const db = await openDb();
+  const value = await done(db.transaction(KV).objectStore(KV).get('character'));
+  return (value as Character | undefined) ?? null;
+}
+
+/** Writes changed days and the character together: all or nothing. */
+export async function saveProgress(days: Day[], character: Character): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction([KV, DAYS], 'readwrite');
+  const store = tx.objectStore(DAYS);
+  for (const day of days) store.put(day);
+  tx.objectStore(KV).put(character, 'character');
+  await committed(tx);
+}
