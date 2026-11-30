@@ -1,0 +1,60 @@
+// The three stored records from SPEC.md.
+
+export interface Settings {
+  /** kcal per day. Set by the user; never suggested by the app. */
+  calorieTarget: number;
+  /** Grams per day. */
+  proteinTarget: number;
+  /** Bottom of the band, as a percent of the calorie target (e.g. 90). */
+  bandLow: number;
+  /** Top of the band, as a percent of the calorie target (e.g. 105). */
+  bandHigh: number;
+  /** Evening checkpoint, 24-hour HH:MM. */
+  checkpointTime: string;
+  /** 0 = Sunday … 6 = Saturday. */
+  weekStart: number;
+}
+
+export type Outcome = 'onTarget' | 'overflow' | 'under' | 'unlogged';
+
+export interface Day {
+  /** Local calendar date, YYYY-MM-DD. The record's key. */
+  date: string;
+  /** Targets are copied in at pledge time so each day keeps what it was judged against. */
+  calorieTarget: number;
+  proteinTarget: number;
+  pledged: boolean;
+  bossName: string | null;
+  flaskUsed: boolean;
+  checkpointDone: boolean;
+  calories: number | null;
+  protein: number | null;
+  outcome: Outcome | null;
+  soulsEarned: number;
+}
+
+export interface Stats {
+  vigour: number;
+  strength: number;
+  endurance: number;
+  faith: number;
+}
+
+export interface Character {
+  bankedSouls: number;
+  carriedSouls: number;
+  droppedSouls: number;
+  level: number;
+  stats: Stats;
+  hollowing: number;
+  unbrokenDays: number;
+  flasksLeft: number;
+  inventory: unknown[];
+}
+
+/** Everything the app stores. Also the payload of a backup file. */
+export interface AppData {
+  settings: Settings | null;
+  days: Day[];
+  character: Character | null;
+}

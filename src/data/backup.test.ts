@@ -1,0 +1,114 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { backupFilename, buildBackup, parseBackup } from './backup';
+import { loadAll, loadSettings, replaceAll, saveSettings } from './db';
+import { validateSettings } from './settings';
+import type { AppData, Day, Settings } from './types';
+
+const settings: Settings = {
+  calorieTarget: 2000,
+  proteinTarget: 140,
+  bandLow: 90,
+  bandHigh: 105,
+  checkpointTime: '20:00',
+  weekStart: 1,
+};
+
+const day: Day = {
+  date: '2026-11-30',
+  calorieTarget: 2000,
+  proteinTarget: 140,
+  pledged: true,
+  bossName: null,
+  flaskUsed: false,
+  checkpointDone: true,
+  calories: 1950,
+  protein: 150,
+  outcome: 'onTarget',
+  soulsEarned: 350,
+};
+
+const data: AppData = { settings, days: [day], character: null };
+
+describe('validateSettings', () => {
+  it('accepts a sound record', () => {
+    expect(validateSettings(settings)).toEqual({ ok: true, value: settings });
+  });
+
+  it('strips unknown fields', () => {
+    const result = validateSettings({ ...settings, extra: 1 });
+    expect(result).toEqual({ ok: true, value: settings });
+  });
+
+  it.each([
+    ['calorieTarget', 0],
+    ['calorieTarget', 1999.5],
+    ['calorieTarget', '2000'],
+    ['proteinTarget', -1],
+    ['bandLow', 101],
+    ['bandHigh', 99],
+    ['checkpointTime', '24:00'],
+    ['checkpointTime', '8pm'],
+    ['weekStart', 7],
+  ])('rejects %s = %j', (field, value) => {
+    const result = validateSettings({ ...settings, [field]: value });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors).toHaveProperty(field);
+  });
+
+  it('rejects a band with no width', () => {
+    expect(validateSettings({ ...settings, bandLow: 100, bandHigh: 100 }).ok).toBe(false);
+  });
+});
+
+describe('backup files', () => {
+  const now = new Date(2026, 10, 30, 21, 5);
+
+  it('names the file by local date', () => {
+    expect(backupFilename(now)).toBe('dark-bowls-backup-2026-11-30.json');
+  });
+
+  it('survives a round trip through JSON', () => {
+    const parsed = parseBackup(JSON.stringify(buildBackup(data, now)));
+    expect(parsed).toEqual({ ok: true, data, exportedAt: now.toISOString() });
+  });
+
+  it('accepts an empty app', () => {
+    const empty: AppData = { settings: null, days: [], character: null };
+    const parsed = parseBackup(JSON.stringify(buildBackup(empty, now)));
+    expect(parsed.ok && parsed.data).toEqual(empty);
+  });
+
+  it.each([
+    ['not JSON', 'the bowl is dry'],
+    ['another app', JSON.stringify({ app: 'other', schemaVersion: 1, days: [] })],
+    ['a future schema', JSON.stringify({ ...buildBackup(data, now), schemaVersion: 2 })],
+    ['bad settings', JSON.stringify({ ...buildBackup(data, now), settings: { calorieTarget: -5 } })],
+    ['a bad day', JSON.stringify({ ...buildBackup(data, now), days: [{ ...day, date: 'today' }] })],
+    ['a repeated day', JSON.stringify({ ...buildBackup(data, now), days: [day, day] })],
+    ['a bad character', JSON.stringify({ ...buildBackup(data, now), character: { level: 3 } })],
+  ])('rejects %s', (_name, text) => {
+    expect(parseBackup(text).ok).toBe(false);
+  });
+});
+
+describe('storage', () => {
+  it('saves and loads settings', async () => {
+    expect(await loadSettings()).toBeNull();
+    await saveSettings(settings);
+    expect(await loadSettings()).toEqual(settings);
+  });
+
+  it('replaces everything on import and reads it back for export', async () => {
+    const other: AppData = {
+      settings: { ...settings, calorieTarget: 1800 },
+      days: [day, { ...day, date: '2026-12-01' }],
+      character: null,
+    };
+    await replaceAll(other);
+    expect(await loadAll()).toEqual(other);
+
+    await replaceAll({ settings: null, days: [], character: null });
+    expect(await loadAll()).toEqual({ settings: null, days: [], character: null });
+  });
+});
