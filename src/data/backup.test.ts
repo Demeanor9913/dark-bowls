@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { backupFilename, buildBackup, parseBackup } from './backup';
-import { loadAll, loadSettings, replaceAll, saveSettings } from './db';
+import { loadAll, loadDays, loadSettings, replaceAll, saveDays, saveSettings } from './db';
 import { validateSettings } from './settings';
 import type { AppData, Day, Settings } from './types';
 
@@ -110,5 +110,18 @@ describe('storage', () => {
 
     await replaceAll({ settings: null, days: [], character: null });
     expect(await loadAll()).toEqual({ settings: null, days: [], character: null });
+  });
+});
+
+describe('day storage', () => {
+  it('saves days and reads them back', async () => {
+    await replaceAll({ settings, days: [], character: null });
+    await saveDays([day, { ...day, date: '2026-12-01', outcome: null }]);
+    await saveDays([{ ...day, soulsEarned: 0 }]);
+    const days = (await loadDays()).sort((a, b) => a.date.localeCompare(b.date));
+    expect(days).toEqual([
+      { ...day, soulsEarned: 0 },
+      { ...day, date: '2026-12-01', outcome: null },
+    ]);
   });
 });

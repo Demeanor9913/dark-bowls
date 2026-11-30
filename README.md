@@ -18,5 +18,7 @@ Every push to `main` runs `.github/workflows/deploy.yml`, which tests, builds an
 ## Layout
 
 - `src/game/config.ts`: every tunable game number
+- `src/game/rules.ts`: the daily loop as pure, unit-tested functions (pledge, checkpoint, check-in, judging, lapsed days, next action)
+- `src/game/words.ts`: result banner text
 - `src/data/`: stored records, IndexedDB storage, backup export and import
 - `src/screens/`: one file per screen

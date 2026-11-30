@@ -91,3 +91,18 @@ export async function replaceAll(data: AppData): Promise<void> {
 export function requestPersistence(): void {
   void navigator.storage?.persist?.().catch(() => undefined);
 }
+
+export async function loadDays(): Promise<Day[]> {
+  const db = await openDb();
+  return (await done(db.transaction(DAYS).objectStore(DAYS).getAll())) as Day[];
+}
+
+/** Writes one or more days in a single transaction. */
+export async function saveDays(days: Day[]): Promise<void> {
+  if (days.length === 0) return;
+  const db = await openDb();
+  const tx = db.transaction(DAYS, 'readwrite');
+  const store = tx.objectStore(DAYS);
+  for (const day of days) store.put(day);
+  await committed(tx);
+}
