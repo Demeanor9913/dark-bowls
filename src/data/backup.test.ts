@@ -30,12 +30,13 @@ const day: Day = {
   proteinTarget: 140,
   pledged: true,
   bossName: null,
-  flaskUsed: false,
+  flasksUsed: 0,
   checkpointDone: true,
   calories: 1950,
   protein: 150,
   outcome: 'onTarget',
   soulsEarned: 350,
+  temptationHeld: false,
 };
 
 const data: AppData = { settings, days: [day], character: null };
@@ -83,6 +84,27 @@ describe('backup files', () => {
     expect(parsed).toEqual({ ok: true, data, exportedAt: now.toISOString() });
   });
 
+  it('writes the current schema', () => {
+    expect(buildBackup(data, now).schemaVersion).toBe(2);
+  });
+
+  it('reads a backup made before flasks could stack', () => {
+    const { flasksUsed: _f, temptationHeld: _t, ...old } = day;
+    const v1 = {
+      ...buildBackup(data, now),
+      schemaVersion: 1,
+      days: [
+        { ...old, flaskUsed: true },
+        { ...old, date: '2026-12-01', flaskUsed: false },
+      ],
+    };
+    const parsed = parseBackup(JSON.stringify(v1));
+    expect(parsed.ok && parsed.data.days).toEqual([
+      { ...day, flasksUsed: 1 },
+      { ...day, date: '2026-12-01', flasksUsed: 0 },
+    ]);
+  });
+
   it('accepts an empty app', () => {
     const empty: AppData = { settings: null, days: [], character: null };
     const parsed = parseBackup(JSON.stringify(buildBackup(empty, now)));
@@ -92,7 +114,8 @@ describe('backup files', () => {
   it.each([
     ['not JSON', 'the bowl is dry'],
     ['another app', JSON.stringify({ app: 'other', schemaVersion: 1, days: [] })],
-    ['a future schema', JSON.stringify({ ...buildBackup(data, now), schemaVersion: 2 })],
+    ['a future schema', JSON.stringify({ ...buildBackup(data, now), schemaVersion: 3 })],
+    ['three flasks in a day', JSON.stringify({ ...buildBackup(data, now), days: [{ ...day, flasksUsed: 3 }] })],
     ['bad settings', JSON.stringify({ ...buildBackup(data, now), settings: { calorieTarget: -5 } })],
     ['a bad day', JSON.stringify({ ...buildBackup(data, now), days: [{ ...day, date: 'today' }] })],
     ['a repeated day', JSON.stringify({ ...buildBackup(data, now), days: [day, day] })],
@@ -133,6 +156,16 @@ describe('day storage', () => {
       { ...day, soulsEarned: 0 },
       { ...day, date: '2026-12-01', outcome: null },
     ]);
+  });
+});
+
+describe('days kept before step 4', () => {
+  it('are read in the current shape', async () => {
+    const { flasksUsed: _f, temptationHeld: _t, ...old } = day;
+    // Written as an older version of the app wrote them.
+    await replaceAll({ settings, days: [{ ...old, flaskUsed: true } as unknown as Day], character: null });
+    expect(await loadDays()).toEqual([{ ...day, flasksUsed: 1 }]);
+    expect((await loadAll()).days).toEqual([{ ...day, flasksUsed: 1 }]);
   });
 });
 

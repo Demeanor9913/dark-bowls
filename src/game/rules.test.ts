@@ -8,6 +8,8 @@ import {
   checkIn,
   closeKitchen,
   flasksLeftNow,
+  holdTemptation,
+  holdWouldPay,
   inCheckInWindow,
   judgeCalories,
   openPastDates,
@@ -47,7 +49,7 @@ const ok = <T extends { ok: boolean }>(r: T): Extract<T, { ok: true }> => {
   return r as Extract<T, { ok: true }>;
 };
 
-const noFlask = (calorieTarget = 2000) => ({ calorieTarget, flask: false });
+const noFlask = (calorieTarget = 2000) => ({ calorieTarget, flasks: 0 });
 
 describe('dates', () => {
   it('steps across month, year and the clocks going back', () => {
@@ -76,20 +78,24 @@ describe('dates', () => {
 
 describe('the bowl', () => {
   it('sets the band from the target', () => {
-    expect(bandFor(2000, settings, false)).toEqual({ floor: 1800, brim: 2100 });
+    expect(bandFor(2000, settings, 0)).toEqual({ floor: 1800, brim: 2100 });
   });
 
   it('keeps whole kcal that lie inside the band', () => {
     // 90% of 2,011 is 1,809.9 and 105% is 2,111.55.
-    expect(bandFor(2011, settings, false)).toEqual({ floor: 1810, brim: 2111 });
+    expect(bandFor(2011, settings, 0)).toEqual({ floor: 1810, brim: 2111 });
   });
 
   it('raises only the brim when a flask is spent', () => {
-    expect(bandFor(2000, settings, true)).toEqual({ floor: 1800, brim: 2500 });
+    expect(bandFor(2000, settings, 1)).toEqual({ floor: 1800, brim: 2500 });
+  });
+
+  it('adds the lifts of two flasks together, +40% of target', () => {
+    expect(bandFor(2000, settings, 2)).toEqual({ floor: 1800, brim: 2900 });
   });
 
   it('follows a custom band', () => {
-    expect(bandFor(2000, { bandLow: 80, bandHigh: 110 }, false)).toEqual({ floor: 1600, brim: 2200 });
+    expect(bandFor(2000, { bandLow: 80, bandHigh: 110 }, 0)).toEqual({ floor: 1600, brim: 2200 });
   });
 
   it.each([
@@ -143,8 +149,8 @@ describe('flasks', () => {
   });
 
   it('can be raised with the pledge', () => {
-    const r = ok(pledge(state(), settings, morning, { calorieTarget: 2000, flask: true }));
-    expect(r.day.flaskUsed).toBe(true);
+    const r = ok(pledge(state(), settings, morning, { calorieTarget: 2000, flasks: 1 }));
+    expect(r.day.flasksUsed).toBe(1);
     expect(r.character.flasksLeft).toBe(1);
     expect(flasksLeftNow(state([r.day]), settings, morning)).toBe(1);
   });
@@ -152,7 +158,7 @@ describe('flasks', () => {
   it('can be raised later, before the kitchen closes', () => {
     const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50 });
     const r = ok(raiseFlask(s, settings, at('18:00')));
-    expect(r.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 50, flaskUsed: true }));
+    expect(r.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 50, flasksUsed: 1 }));
     expect(r.character).toEqual({ ...s.character, flasksLeft: 1 });
   });
 
@@ -163,20 +169,44 @@ describe('flasks', () => {
     );
   });
 
-  it('are raised once a day', () => {
-    expect(raiseFlask(state([day(TODAY, { flaskUsed: true })]), settings, morning).ok).toBe(false);
+  it('can both be raised on the same day, and no more', () => {
+    const one = ok(raiseFlask(state([day(TODAY, { flasksUsed: 1 })]), settings, morning));
+    expect(one.day.flasksUsed).toBe(2);
+    expect(one.character.flasksLeft).toBe(0);
+    const both = raiseFlask(state([day(TODAY, { flasksUsed: 2 })]), settings, morning);
+    expect(both).toEqual({ ok: false, reason: 'Both flasks are already raised today.' });
+  });
+
+  it('can both be raised with the pledge', () => {
+    const r = ok(pledge(state(), settings, morning, { calorieTarget: 2000, flasks: 2 }));
+    expect(r.day.flasksUsed).toBe(2);
+    expect(r.character.flasksLeft).toBe(0);
+  });
+
+  it('refuse more than remain this week', () => {
+    const s = state([day('2026-12-01', { flasksUsed: 1, outcome: 'onTarget' })]);
+    const wed = at('08:00', '2026-12-02');
+    expect(pledge(s, settings, wed, { calorieTarget: 2000, flasks: 2 })).toEqual({
+      ok: false,
+      reason: 'Only one flask remains this week.',
+    });
+    expect(pledge(s, settings, wed, { calorieTarget: 2000, flasks: 1 }).ok).toBe(true);
+  });
+
+  it.each([-1, 0.5, NaN])('refuse a pledge of %d flasks', (flasks) => {
+    expect(pledge(state(), settings, morning, { calorieTarget: 2000, flasks }).ok).toBe(false);
   });
 
   it('run dry after two in a week, and refill on its first day', () => {
     const spent = [
-      day('2026-11-30', { flaskUsed: true, outcome: 'onTarget' }),
-      day('2026-12-02', { flaskUsed: true, outcome: 'onTarget' }),
+      day('2026-11-30', { flasksUsed: 1, outcome: 'onTarget' }),
+      day('2026-12-02', { flasksUsed: 1, outcome: 'onTarget' }),
     ];
     const sunday = at('08:00', '2026-12-06');
     expect(flasksLeftNow(state(spent), settings, sunday)).toBe(0);
     expect(raiseFlask(state(spent), settings, sunday).ok).toBe(false);
     expect(
-      pledge(state(spent), settings, sunday, { calorieTarget: 2000, flask: true }).ok,
+      pledge(state(spent), settings, sunday, { calorieTarget: 2000, flasks: 1 }).ok,
     ).toBe(false);
 
     const monday = at('08:00', '2026-12-07');
@@ -186,8 +216,8 @@ describe('flasks', () => {
 
   it('refill on the day chosen in settings', () => {
     const spent = [
-      day('2026-12-01', { flaskUsed: true, outcome: 'onTarget' }),
-      day('2026-12-02', { flaskUsed: true, outcome: 'onTarget' }),
+      day('2026-12-01', { flasksUsed: 1, outcome: 'onTarget' }),
+      day('2026-12-02', { flasksUsed: 1, outcome: 'onTarget' }),
     ];
     const friday = { ...settings, weekStart: 5 };
     expect(flasksLeftNow(state(spent), friday, at('08:00', '2026-12-03'))).toBe(0);
@@ -259,11 +289,28 @@ describe('check-in', () => {
     });
   });
 
+  it('lets two flasks carry a feast', () => {
+    const s = state([day(TODAY, { flasksUsed: 2 })]);
+    expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2900, protein: 0 })).verdict.outcome).toBe('onTarget');
+    expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2901, protein: 0 })).verdict.outcome).toBe('overflow');
+  });
+
+  it('notes when the banked souls bring a new level', () => {
+    const s = state([day(TODAY, { soulsEarned: 0 })], { bankedSouls: 80 });
+    // 80 + 200 for the day: past the 100 that level 2 costs, short of level 3's 300.
+    expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 0 })).verdict.level).toEqual({
+      before: 1,
+      after: 2,
+    });
+    const over = ok(checkIn(s, TODAY, settings, evening, { calories: 2500, protein: 0 }));
+    expect(over.verdict.level).toEqual({ before: 1, after: 1 });
+  });
+
   it('lets a flask carry a heavier day', () => {
-    const s = state([day(TODAY, { flaskUsed: true })]);
+    const s = state([day(TODAY, { flasksUsed: 1 })]);
     const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2400, protein: 0 }));
     expect(r.verdict.outcome).toBe('onTarget');
-    expect(r.verdict.flaskUsed).toBe(true);
+    expect(r.verdict.flasksUsed).toBe(1);
   });
 
   it('marks protein met at or above its target', () => {
@@ -313,6 +360,45 @@ describe('check-in', () => {
   it('takes a day of nothing on trust, as under', () => {
     const r = ok(checkIn(state(), TODAY, settings, evening, { calories: 0, protein: 0 }));
     expect(r.verdict.outcome).toBe('under');
+  });
+});
+
+describe('the temptation cell', () => {
+  it('carries souls for the first hold of the day', () => {
+    const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50 });
+    expect(holdWouldPay(s, morning)).toBe(true);
+    const r = holdTemptation(s, settings, at('22:00'));
+    expect(r.earned).toBe(25);
+    expect(r.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 75, temptationHeld: true }));
+    expect(r.character).toMatchObject({ carriedSouls: 75, bankedSouls: 0 });
+  });
+
+  it('opens a day not yet kindled', () => {
+    const r = holdTemptation(state(), settings, morning);
+    expect(r.day).toEqual(day(TODAY, { soulsEarned: 25, temptationHeld: true }));
+  });
+
+  it('pays nothing for later holds that day', () => {
+    const s = state([day(TODAY, { temptationHeld: true, soulsEarned: 25 })], { carriedSouls: 25 });
+    expect(holdWouldPay(s, morning)).toBe(false);
+    expect(holdTemptation(s, settings, morning)).toEqual({ earned: 0, day: null, character: s.character });
+  });
+
+  it('pays nothing once the day is at rest', () => {
+    const s = state([day(TODAY, { outcome: 'onTarget' })]);
+    expect(holdTemptation(s, settings, evening)).toEqual({ earned: 0, day: null, character: s.character });
+  });
+
+  it('pays again the next day', () => {
+    const s = state([day(TODAY, { temptationHeld: true, outcome: 'onTarget' })]);
+    expect(holdTemptation(s, settings, at('08:00', '2026-12-01')).earned).toBe(25);
+  });
+
+  it('banks its souls with the day when the bowl holds, and drops them when it overflows', () => {
+    const held = holdTemptation(state(), settings, morning);
+    const s = state([held.day!], held.character);
+    expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 0 })).verdict.souls.banked).toBe(225);
+    expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2500, protein: 0 })).verdict.souls.dropped).toBe(25);
   });
 });
 
@@ -428,9 +514,11 @@ describe('what comes next', () => {
     ]);
   });
 
-  it('offers no flask once one is raised', () => {
-    const s = state([day(TODAY, { pledged: true, flaskUsed: true })]);
-    expect(actions(s, settings, morning).map((a) => a.kind)).toEqual(['awaitKitchen', 'checkIn']);
+  it('offers the second flask once one is raised, and none once both are', () => {
+    const one = state([day(TODAY, { pledged: true, flasksUsed: 1 })]);
+    expect(actions(one, settings, morning).map((a) => a.kind)).toEqual(['awaitKitchen', 'raiseFlask', 'checkIn']);
+    const both = state([day(TODAY, { pledged: true, flasksUsed: 2 })]);
+    expect(actions(both, settings, morning).map((a) => a.kind)).toEqual(['awaitKitchen', 'checkIn']);
   });
 
   it('closes the kitchen in the evening, pledged or not', () => {

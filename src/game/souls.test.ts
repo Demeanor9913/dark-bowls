@@ -8,12 +8,13 @@ const open = (soulsEarned: number, extra: Partial<Day> = {}): Day => ({
   proteinTarget: 140,
   pledged: true,
   bossName: null,
-  flaskUsed: false,
+  flasksUsed: 0,
   checkpointDone: true,
   calories: 2000,
   protein: 150,
   outcome: null,
   soulsEarned,
+  temptationHeld: false,
   ...extra,
 });
 
@@ -124,13 +125,18 @@ describe('settling a day', () => {
 });
 
 describe('flasks left', () => {
-  const used = (date: string) => ({ ...open(0), date, flaskUsed: true });
+  const used = (date: string, flasksUsed = 1) => ({ ...open(0), date, flasksUsed });
 
   it('count only the week holding the date', () => {
     const days = [used('2026-11-29'), used('2026-11-30')];
     expect(flasksLeft(days, '2026-12-06', 1)).toBe(1);
     expect(flasksLeft(days, '2026-11-29', 1)).toBe(1);
     expect(flasksLeft(days, '2026-12-07', 1)).toBe(2);
+  });
+
+  it('count both charges raised on one day', () => {
+    expect(flasksLeft([used('2026-12-01', 2)], '2026-12-03', 1)).toBe(0);
+    expect(flasksLeft([used('2026-12-01', 2)], '2026-12-07', 1)).toBe(2);
   });
 
   it('never go below none', () => {

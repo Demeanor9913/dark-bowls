@@ -13,9 +13,75 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- iPhone launch images: made by scripts/splash-images.mjs from the splash below. -->
+    <link rel="apple-touch-startup-image" href="/splash/iphone-440x956@3x.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-420x912@3x.png" media="(device-width: 420px) and (device-height: 912px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-402x874@3x.png" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-430x932@3x.png" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-393x852@3x.png" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-428x926@3x.png" media="(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-390x844@3x.png" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x812@3x.png" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896@3x.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-414x896@2x.png" media="(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
+    <link rel="apple-touch-startup-image" href="/splash/iphone-375x667@2x.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" />
     <title>Dark Bowls</title>
+    <style>
+      /* Painted before any script runs, so the app never opens on white. */
+      html,
+      body {
+        margin: 0;
+        background: #0b0a09;
+        color-scheme: dark;
+      }
+      #splash {
+        position: fixed;
+        inset: 0;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #0b0a09;
+        transition: opacity 600ms ease;
+      }
+      #splash.gone {
+        opacity: 0;
+        pointer-events: none;
+      }
+      #splash svg {
+        width: 34vmin;
+        max-width: 11rem;
+        margin-bottom: 6vh;
+      }
+      #splash .splash-flame {
+        transform-origin: 256px 230px;
+        animation: splash-breathe 4s ease-in-out infinite;
+      }
+      @keyframes splash-breathe {
+        50% {
+          opacity: 0.72;
+          transform: scale(0.96);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #splash .splash-flame {
+          animation: none;
+        }
+      }
+    </style>
   </head>
   <body>
+    <div id="splash" aria-hidden="true">
+      <svg viewBox="96 130 320 260" xmlns="http://www.w3.org/2000/svg">
+        <g class="splash-flame">
+          <path d="M256 150c22 30 34 50 34 70a34 34 0 0 1-68 0c0-20 12-40 34-70z" fill="#b4532a" />
+          <path d="M256 190c10 14 15 23 15 32a15 15 0 0 1-30 0c0-9 5-18 15-32z" fill="#a88a4a" />
+        </g>
+        <path d="M136 250h240c0 62-48 108-120 108s-120-46-120-108z" fill="#26221e" stroke="#8a857c" stroke-width="8" stroke-linejoin="round" />
+        <path d="M124 250h264" stroke="#a88a4a" stroke-width="10" stroke-linecap="round" />
+        <path d="M216 358h80l10 16h-100z" fill="#26221e" stroke="#8a857c" stroke-width="8" stroke-linejoin="round" />
+      </svg>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

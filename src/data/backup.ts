@@ -1,8 +1,12 @@
+import { upgradeDay } from './migrate';
 import { validateSettings } from './settings';
+import { config } from '../game/config';
 import type { AppData, Character, Day } from './types';
 
 export const BACKUP_APP = 'dark-bowls';
-export const BACKUP_SCHEMA = 1;
+/** Version 2 (step 4): days hold flasksUsed and temptationHeld. Version 1 files still import. */
+export const BACKUP_SCHEMA = 2;
+const READABLE_SCHEMAS = [1, 2];
 
 export interface BackupFile extends AppData {
   app: typeof BACKUP_APP;
@@ -48,12 +52,15 @@ function isDay(v: unknown): v is Day {
     isCount(v.proteinTarget) &&
     typeof v.pledged === 'boolean' &&
     (v.bossName === null || typeof v.bossName === 'string') &&
-    typeof v.flaskUsed === 'boolean' &&
+    Number.isInteger(v.flasksUsed) &&
+    (v.flasksUsed as number) >= 0 &&
+    (v.flasksUsed as number) <= config.flasks.perWeek &&
     typeof v.checkpointDone === 'boolean' &&
     (v.calories === null || isCount(v.calories)) &&
     (v.protein === null || isCount(v.protein)) &&
     (v.outcome === null || (typeof v.outcome === 'string' && OUTCOMES.includes(v.outcome))) &&
-    isCount(v.soulsEarned)
+    isCount(v.soulsEarned) &&
+    typeof v.temptationHeld === 'boolean'
   );
 }
 
@@ -87,7 +94,7 @@ export function parseBackup(text: string): ParseResult {
   if (!isObject(raw) || raw.app !== BACKUP_APP) {
     return { ok: false, error: 'This file is not a Dark Bowls backup.' };
   }
-  if (raw.schemaVersion !== BACKUP_SCHEMA) {
+  if (typeof raw.schemaVersion !== 'number' || !READABLE_SCHEMAS.includes(raw.schemaVersion)) {
     return { ok: false, error: 'This backup comes from a version this app does not know.' };
   }
 
@@ -98,11 +105,12 @@ export function parseBackup(text: string): ParseResult {
     settings = result.value;
   }
 
-  if (!Array.isArray(raw.days) || !raw.days.every(isDay)) {
+  const days: unknown[] | null = Array.isArray(raw.days) ? raw.days.map(upgradeDay) : null;
+  if (!days || !days.every(isDay)) {
     return { ok: false, error: 'The days in this backup are damaged.' };
   }
-  const dates = new Set(raw.days.map((d) => d.date));
-  if (dates.size !== raw.days.length) {
+  const dates = new Set(days.map((d) => d.date));
+  if (dates.size !== days.length) {
     return { ok: false, error: 'This backup holds the same day twice.' };
   }
 
@@ -116,7 +124,7 @@ export function parseBackup(text: string): ParseResult {
 
   return {
     ok: true,
-    data: { settings, days: raw.days, character },
+    data: { settings, days, character },
     exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : null,
   };
 }

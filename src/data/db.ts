@@ -1,3 +1,4 @@
+import { upgradeDays } from './migrate';
 import type { AppData, Character, Day, Settings } from './types';
 
 // IndexedDB layout:
@@ -69,7 +70,7 @@ export async function loadAll(): Promise<AppData> {
   return {
     settings: (settings as Settings | undefined) ?? null,
     character: (character as Character | undefined) ?? null,
-    days: days as Day[],
+    days: upgradeDays(days as unknown[]),
   };
 }
 
@@ -94,7 +95,7 @@ export function requestPersistence(): void {
 
 export async function loadDays(): Promise<Day[]> {
   const db = await openDb();
-  return (await done(db.transaction(DAYS).objectStore(DAYS).getAll())) as Day[];
+  return upgradeDays(await done(db.transaction(DAYS).objectStore(DAYS).getAll()));
 }
 
 /** Writes one or more days in a single transaction. */

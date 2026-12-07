@@ -639,3 +639,440 @@ input[aria-invalid='true'] {
 .hearth .dropped {
   margin-top: -0.5rem;
 }
+
+/* Flask choice on the pledge */
+
+.flask-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.flask-choice legend {
+  padding: 0 0.35rem;
+}
+
+.flask-choice.spent {
+  opacity: 0.6;
+}
+
+.flask-choice .hint {
+  font-size: 1rem;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+}
+
+.choice {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.choice span {
+  display: block;
+  padding: 0.7rem 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--surface);
+  color: var(--ash);
+  font-size: 0.9375rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-align: center;
+  transition:
+    border-color var(--fade),
+    color var(--fade);
+}
+
+.choice input:checked + span {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.choice input:focus-visible + span {
+  outline: 1px solid var(--gold);
+  outline-offset: 3px;
+}
+
+.choice input:disabled + span {
+  color: var(--ash-dim);
+  opacity: 0.5;
+}
+
+/* The way into the cell, always on the Hearth */
+
+.tempted {
+  align-self: center;
+  margin-top: -0.5rem;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid rgba(180, 83, 42, 0.45);
+  border-radius: 2px;
+  color: var(--ember);
+  font-size: 0.8125rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  text-decoration: none;
+  transition: border-color var(--fade);
+}
+
+.tempted:active {
+  border-color: var(--ember);
+}
+
+/* Bowl Bearer */
+
+.portrait-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+}
+
+.portrait {
+  width: min(62%, 15rem);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #0d0b0a;
+}
+
+.portrait-glow {
+  animation: breathe 6s ease-in-out infinite;
+  transform-origin: 100px 110px;
+}
+
+.portrait-embers {
+  animation: ember-eyes 3.5s ease-in-out infinite;
+}
+
+@keyframes ember-eyes {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.portrait-frame figcaption {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  text-align: center;
+}
+
+.bearer-title {
+  color: var(--gold);
+  font-size: 1.1875rem;
+  letter-spacing: 0.06em;
+}
+
+.hollowing-line {
+  color: var(--ash);
+  font-style: italic;
+}
+
+.level {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+  text-align: center;
+}
+
+.level-number {
+  font-size: 2.25rem;
+  line-height: 1;
+  font-variant-numeric: lining-nums;
+}
+
+.level-number small {
+  font-size: 0.8125rem;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--ash);
+  vertical-align: middle;
+}
+
+.level-bar {
+  width: 100%;
+  height: 4px;
+  background: var(--line);
+}
+
+.level-bar span {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transition: width 1.2s ease;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.25rem 1rem;
+  margin: 0;
+  padding: 1.25rem 0;
+  border-block: 1px solid var(--line);
+  text-align: center;
+}
+
+.stats dt {
+  font-size: 0.8125rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--ash);
+}
+
+.stats dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.75rem;
+  line-height: 1.1;
+  font-variant-numeric: lining-nums;
+}
+
+.stats dd.grows {
+  margin-top: 0.1rem;
+  font-size: 0.9375rem;
+  font-style: italic;
+  color: var(--ash-dim);
+}
+
+.hollow-meter {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.hollow-meter span {
+  flex: 1;
+  height: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 1px;
+}
+
+.hollow-meter span.on {
+  border-color: var(--ash-dim);
+  background: var(--ash-dim);
+}
+
+.gear,
+.titles {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gear li {
+  display: flex;
+  flex-direction: column;
+}
+
+.gear .lore {
+  color: var(--ash);
+  font-style: italic;
+  font-size: 1.0625rem;
+}
+
+.gear li.locked .label {
+  color: var(--ash-dim);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 0.875rem;
+}
+
+.gear li.locked .lore {
+  color: var(--ash-dim);
+}
+
+.titles li {
+  color: var(--ash);
+}
+
+.titles li.current {
+  color: var(--gold);
+}
+
+/* The temptation cell */
+
+.cell {
+  gap: 1.25rem;
+}
+
+.ealdred {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #12100e;
+}
+
+.ealdred-body {
+  transform-origin: 160px 260px;
+  animation: sway 7s ease-in-out infinite;
+}
+
+@keyframes sway {
+  25% {
+    transform: rotate(-1.4deg);
+  }
+  75% {
+    transform: rotate(1.2deg);
+  }
+}
+
+.ealdred-head {
+  transform-origin: 160px 130px;
+  animation: twitch 9s steps(1) infinite;
+}
+
+@keyframes twitch {
+  0%,
+  61%,
+  64%,
+  100% {
+    transform: none;
+  }
+  62% {
+    transform: rotate(-4deg);
+  }
+  63% {
+    transform: rotate(3deg);
+  }
+}
+
+.ealdred-eyes .pupil {
+  animation: dart 5s ease-in-out infinite;
+}
+
+@keyframes dart {
+  0%,
+  40%,
+  100% {
+    transform: none;
+  }
+  45%,
+  70% {
+    transform: translateX(1.6px);
+  }
+  75%,
+  90% {
+    transform: translate(-1.2px, 0.6px);
+  }
+}
+
+.ealdred-jaw {
+  transform-box: fill-box;
+  transform-origin: center top;
+  animation: jaw 0.24s ease-in-out 10 alternate;
+}
+
+@keyframes jaw {
+  from {
+    transform: scaleY(0.5);
+  }
+  to {
+    transform: scaleY(1.35);
+  }
+}
+
+.candle-flame,
+.cell-light {
+  animation: flicker 2.6s ease-in-out infinite;
+}
+
+.candle-flame {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+@keyframes flicker {
+  20% {
+    opacity: 0.82;
+    transform: scaleY(0.94);
+  }
+  45% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.88;
+    transform: scaleY(1.05);
+  }
+}
+
+.speech {
+  min-height: 6.5em;
+  margin: 0;
+  padding: 0.25rem 0.25rem 0 1rem;
+  border-left: 2px solid var(--ember);
+  color: var(--bone);
+  font-size: 1.25rem;
+  font-style: italic;
+  line-height: 1.4;
+  animation: rise 900ms ease both;
+}
+
+.vigil {
+  text-align: center;
+  color: var(--gold);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums lining-nums;
+  padding: 0.85rem 0;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+}
+
+.tell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.quiet-tell {
+  align-self: center;
+  color: var(--ash);
+  font-size: 1.0625rem;
+  text-decoration: underline;
+  text-decoration-color: var(--line);
+  text-underline-offset: 0.25em;
+}
+
+.ways-out {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.button.quiet {
+  min-height: 2.75rem;
+  border-color: transparent;
+  background: none;
+  color: var(--ash);
+}
+
+.cell-hint {
+  text-align: center;
+  font-size: 1rem;
+}

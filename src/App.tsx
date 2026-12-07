@@ -3,8 +3,11 @@ import { Banner } from './components/Banner';
 import { loadCharacter, loadDays, loadSettings, requestPersistence, saveProgress } from './data/db';
 import type { Character, Day, Settings } from './data/types';
 import { clockFrom, type Clock, type DateKey } from './game/dates';
+import { grow } from './game/growth';
 import { passTime, type State, type Verdict } from './game/rules';
 import { flasksLeft, newCharacter } from './game/souls';
+import { Bearer } from './screens/Bearer';
+import { Cell } from './screens/Cell';
 import { CheckIn } from './screens/CheckIn';
 import { Hearth } from './screens/Hearth';
 import { Pledge } from './screens/Pledge';
@@ -14,12 +17,16 @@ type Route =
   | { name: 'hearth' }
   | { name: 'pledge' }
   | { name: 'rest'; date: DateKey | null }
+  | { name: 'cell' }
+  | { name: 'bearer' }
   | { name: 'settings' };
 
 function routeFromHash(): Route {
   const hash = window.location.hash;
   if (hash === '#/settings') return { name: 'settings' };
   if (hash === '#/pledge') return { name: 'pledge' };
+  if (hash === '#/cell') return { name: 'cell' };
+  if (hash === '#/bearer') return { name: 'bearer' };
   const rest = /^#\/rest(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(hash);
   if (rest) return { name: 'rest', date: rest[1] ?? null };
   return { name: 'hearth' };
@@ -95,6 +102,12 @@ export function App() {
         const left = flasksLeft([...merged.values()], clockFrom(new Date()).date, settings.weekStart);
         character = { ...character, flasksLeft: left };
       }
+      // Level, stats and hollowing are worked out from the days and banked souls.
+      // Keep the stored copy in step, so a backup carries them too.
+      character = grow(character, [...merged.values()]);
+      if (stored && JSON.stringify(character) !== JSON.stringify(stored)) {
+        await saveProgress([], character);
+      }
       setLoaded({
         status: 'ready',
         settings,
@@ -109,6 +122,17 @@ export function App() {
   useEffect(() => {
     void reload();
   }, [reload, clock.date]);
+
+  // The splash in index.html covers the wait for the first read. Fade it once
+  // there is something to show.
+  useEffect(() => {
+    if (loaded.status === 'loading') return;
+    const splash = document.getElementById('splash');
+    if (!splash) return;
+    splash.classList.add('gone');
+    const timer = window.setTimeout(() => splash.remove(), 700);
+    return () => window.clearTimeout(timer);
+  }, [loaded.status]);
 
   /** Keeps a changed day and the character, then shows the world as it now stands. */
   const keepDay = useCallback(
@@ -132,6 +156,7 @@ export function App() {
 
   const ready = loaded.status === 'ready' ? loaded : null;
   const atHearth = route.name === 'hearth' || route.name === 'pledge' || route.name === 'rest';
+  const needsMeasure = route.name === 'pledge' || route.name === 'rest' || route.name === 'cell';
 
   return (
     <div className="app">
@@ -166,21 +191,30 @@ export function App() {
             onJudged={onJudged}
           />
         )}
-        {ready && !ready.settings && (route.name === 'pledge' || route.name === 'rest') && (
+        {ready?.settings && route.name === 'cell' && (
+          <Cell settings={ready.settings} state={ready.state} clock={clock} onKeep={keepDay} />
+        )}
+        {ready && route.name === 'bearer' && <Bearer character={ready.state.character} />}
+        {ready && !ready.settings && needsMeasure && (
           <Hearth settings={null} state={ready.state} clock={clock} lapsed={ready.lapsed} onKeep={keepDay} />
         )}
         {ready && route.name === 'settings' && (
           <SettingsScreen settings={ready.settings} onChanged={reload} />
         )}
       </main>
-      <nav className="tabs" aria-label="Screens">
-        <a href="#/" aria-current={atHearth ? 'page' : undefined}>
-          Hearth
-        </a>
-        <a href="#/settings" aria-current={route.name === 'settings' ? 'page' : undefined}>
-          Settings
-        </a>
-      </nav>
+      {route.name !== 'cell' && (
+        <nav className="tabs" aria-label="Screens">
+          <a href="#/" aria-current={atHearth ? 'page' : undefined}>
+            Hearth
+          </a>
+          <a href="#/bearer" aria-current={route.name === 'bearer' ? 'page' : undefined}>
+            Bearer
+          </a>
+          <a href="#/settings" aria-current={route.name === 'settings' ? 'page' : undefined}>
+            Settings
+          </a>
+        </nav>
+      )}
       {verdict && <Banner verdict={verdict} onClose={() => setVerdict(null)} />}
     </div>
   );
