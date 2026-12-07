@@ -25,12 +25,15 @@ export interface Day {
   proteinTarget: number;
   pledged: boolean;
   bossName: string | null;
-  flaskUsed: boolean;
+  /** Flask charges raised on this day, 0 to 2. Each lifts the brim; they add together. */
+  flasksUsed: number;
   checkpointDone: boolean;
   calories: number | null;
   protein: number | null;
   outcome: Outcome | null;
   soulsEarned: number;
+  /** Whether "I held" was chosen in the temptation cell this day (rewarded once a day). */
+  temptationHeld: boolean;
 }
 
 export interface Stats {
@@ -40,6 +43,7 @@ export interface Stats {
   faith: number;
 }
 
+/** Level, stats and hollowing are worked out from the days and banked souls; these are a stored copy. */
 export interface Character {
   bankedSouls: number;
   carriedSouls: number;

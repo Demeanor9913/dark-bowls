@@ -5,6 +5,7 @@
 import type { Character, Day, Outcome, Settings } from '../data/types';
 import { config } from './config';
 import { addDays, daysBetween, minutesOf, type Clock, type DateKey } from './dates';
+import { levelFor } from './growth';
 import { carry, flasksLeft, settle, type Settlement } from './souls';
 
 // ── The Bowl ────────────────────────────────────────────────────────────────
@@ -18,14 +19,15 @@ export interface Band {
 
 /**
  * The band a day is judged against, in whole kcal. Both edges count as held.
- * A flask raises the brim only; the floor never moves.
+ * Each flask raised raises the brim only, and their lifts add together; the
+ * floor never moves.
  */
 export function bandFor(
   calorieTarget: number,
   band: Pick<Settings, 'bandLow' | 'bandHigh'>,
-  flaskUsed: boolean,
+  flasksUsed: number,
 ): Band {
-  const high = band.bandHigh + (flaskUsed ? config.flasks.extraPercentOfTarget : 0);
+  const high = band.bandHigh + flasksUsed * config.flasks.extraPercentOfTarget;
   return {
     floor: Math.ceil((calorieTarget * band.bandLow) / 100),
     brim: Math.floor((calorieTarget * high) / 100),
@@ -51,12 +53,13 @@ export function blankDay(date: DateKey, settings: Settings): Day {
     proteinTarget: settings.proteinTarget,
     pledged: false,
     bossName: null,
-    flaskUsed: false,
+    flasksUsed: 0,
     checkpointDone: false,
     calories: null,
     protein: null,
     outcome: null,
     soulsEarned: 0,
+    temptationHeld: false,
   };
 }
 
@@ -89,15 +92,20 @@ export function flasksLeftNow(state: State, settings: Settings, clock: Clock): n
   return flasksLeft(state.days, clock.date, settings.weekStart);
 }
 
-/** Why a flask cannot be raised today, or null if it can. */
-function flaskRefusal(state: State, settings: Settings, clock: Clock): string | null {
+/** Why this many more flasks cannot be raised today, or null if they can. */
+function flaskRefusal(state: State, settings: Settings, clock: Clock, more = 1): string | null {
   const today = find(state.days, clock.date);
-  if (today?.flaskUsed) return 'A flask is already raised today.';
   if (isClosed(today)) return 'This day is already at rest.';
   if (kitchenHasClosed(settings, clock)) {
     return 'A flask is raised before the meal, never after. The kitchen has closed.';
   }
-  if (flasksLeftNow(state, settings, clock) === 0) return 'No flasks remain this week.';
+  const left = flasksLeftNow(state, settings, clock);
+  if (left === 0) {
+    return (today?.flasksUsed ?? 0) >= config.flasks.perWeek
+      ? 'Both flasks are already raised today.'
+      : 'No flasks remain this week.';
+  }
+  if (more > left) return left === 1 ? 'Only one flask remains this week.' : 'Not that many flasks remain.';
   return null;
 }
 
@@ -105,12 +113,12 @@ export function canRaiseFlask(state: State, settings: Settings, clock: Clock): b
   return flaskRefusal(state, settings, clock) === null;
 }
 
-/** Morning: confirm the day's measure, and perhaps raise a flask. Until the kitchen closes. */
+/** Morning: confirm the day's measure, and perhaps raise one or both flasks. Until the kitchen closes. */
 export function pledge(
   state: State,
   settings: Settings,
   clock: Clock,
-  input: { calorieTarget: number; flask: boolean },
+  input: { calorieTarget: number; flasks: number },
 ): Step {
   const day = find(state.days, clock.date);
   if (day?.pledged) return { ok: false, reason: 'The hearth is already kindled.' };
@@ -121,28 +129,31 @@ export function pledge(
   if (!whole(input.calorieTarget, entryLimits.calorieTarget)) {
     return { ok: false, reason: 'A whole number of kcal.' };
   }
-  let flaskUsed = day?.flaskUsed ?? false;
-  if (input.flask && !flaskUsed) {
-    const refusal = flaskRefusal(state, settings, clock);
+  if (!Number.isInteger(input.flasks) || input.flasks < 0) {
+    return { ok: false, reason: 'A flask is raised whole, or not at all.' };
+  }
+  const flasksUsed = (day?.flasksUsed ?? 0) + input.flasks;
+  if (input.flasks > 0) {
+    const refusal = flaskRefusal(state, settings, clock, input.flasks);
     if (refusal) return { ok: false, reason: refusal };
-    flaskUsed = true;
   }
   const base: Day = {
     ...(day ?? blankDay(clock.date, settings)),
     calorieTarget: input.calorieTarget,
     proteinTarget: settings.proteinTarget,
     pledged: true,
-    flaskUsed,
+    flasksUsed,
   };
   const character = { ...state.character, flasksLeft: flasksLeft([...state.days.filter((d) => d.date !== clock.date), base], clock.date, settings.weekStart) };
   return { ok: true, ...carry(base, character, config.souls.pledge) };
 }
 
-/** Raise a flask later in the day, before the meal. Until the kitchen closes. */
+/** Raise a flask later in the day, before the meal. Until the kitchen closes; a second adds to the first. */
 export function raiseFlask(state: State, settings: Settings, clock: Clock): Step {
   const refusal = flaskRefusal(state, settings, clock);
   if (refusal) return { ok: false, reason: refusal };
-  const day = { ...(find(state.days, clock.date) ?? blankDay(clock.date, settings)), flaskUsed: true };
+  const before = find(state.days, clock.date) ?? blankDay(clock.date, settings);
+  const day = { ...before, flasksUsed: before.flasksUsed + 1 };
   const others = state.days.filter((d) => d.date !== clock.date);
   const left = flasksLeft([...others, day], clock.date, settings.weekStart);
   return { ok: true, day, character: { ...state.character, flasksLeft: left } };
@@ -160,6 +171,42 @@ export function closeKitchen(state: State, settings: Settings, clock: Clock): St
   return { ok: true, ...carry(base, state.character, config.souls.checkpoint) };
 }
 
+/** Today's flask charges, and whether more can still be raised. */
+export function flasksToday(state: State, clock: Clock): number {
+  return find(state.days, clock.date)?.flasksUsed ?? 0;
+}
+
+// ── Temptation ──────────────────────────────────────────────────────────────
+
+export interface Held {
+  /** Carried souls earned by this hold; 0 for a later visit. */
+  earned: number;
+  /** The changed day, or null when nothing changed. */
+  day: Day | null;
+  character: Character;
+}
+
+/**
+ * "I held", in the temptation cell. The first of a day carries souls on that
+ * day and counts towards Faith. Later visits, or a day already at rest, earn
+ * nothing and change nothing. It is never refused.
+ */
+export function holdTemptation(state: State, settings: Settings, clock: Clock): Held {
+  const today = find(state.days, clock.date);
+  if (isClosed(today) || today?.temptationHeld) {
+    return { earned: 0, day: null, character: state.character };
+  }
+  const base = { ...(today ?? blankDay(clock.date, settings)), temptationHeld: true };
+  const souls = config.temptation.heldSouls;
+  return { earned: souls, ...carry(base, state.character, souls) };
+}
+
+/** Whether today's first "I held" is still to come, and so would pay. */
+export function holdWouldPay(state: State, clock: Clock): boolean {
+  const today = find(state.days, clock.date);
+  return !isClosed(today) && !today?.temptationHeld;
+}
+
 export interface Verdict {
   date: DateKey;
   outcome: Judged;
@@ -169,8 +216,10 @@ export interface Verdict {
   calorieTarget: number;
   proteinTarget: number;
   proteinHit: boolean;
-  flaskUsed: boolean;
+  flasksUsed: number;
   souls: Settlement;
+  /** The bearer's level before and after the souls were banked. */
+  level: { before: number; after: number };
 }
 
 /** Whether a date can still be brought to the fire, as of the clock. */
@@ -205,7 +254,7 @@ export function checkIn(
     return { ok: false, reason: 'Protein must be a whole number.' };
   }
   const base = day ?? blankDay(date, settings);
-  const band = bandFor(base.calorieTarget, settings, base.flaskUsed);
+  const band = bandFor(base.calorieTarget, settings, base.flasksUsed);
   const outcome = judgeCalories(entry.calories, band);
   const proteinHit = entry.protein >= base.proteinTarget;
   const settled = settle(
@@ -227,8 +276,12 @@ export function checkIn(
       calorieTarget: base.calorieTarget,
       proteinTarget: base.proteinTarget,
       proteinHit,
-      flaskUsed: base.flaskUsed,
+      flasksUsed: base.flasksUsed,
       souls: settled.settlement,
+      level: {
+        before: levelFor(state.character.bankedSouls),
+        after: levelFor(settled.character.bankedSouls),
+      },
     },
   };
 }

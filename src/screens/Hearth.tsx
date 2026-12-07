@@ -69,7 +69,7 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
   const { character } = state;
   const today = state.days.find((d) => d.date === clock.date);
   const target = today?.calorieTarget ?? settings.calorieTarget;
-  const flask = today?.flaskUsed ?? false;
+  const flask = today?.flasksUsed ?? 0;
   const band = bandFor(target, settings, flask);
   const flasks = flasksLeftNow(state, settings, clock);
   const [primary, ...rest] = actions(state, settings, clock);
@@ -92,7 +92,10 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
 
   async function onRaiseFlask() {
     setConfirmFlask(false);
-    await keep(raiseFlask(state, measure, clock), 'A flask is raised. The brim is higher today.');
+    await keep(
+      raiseFlask(state, measure, clock),
+      flask === 0 ? 'A flask is raised. The brim is higher today.' : 'A second flask is raised. The brim rises again.',
+    );
   }
 
   function primaryButton(a: Action | undefined) {
@@ -140,7 +143,7 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
       case 'raiseFlask':
         return (
           <button type="button" className="link" onClick={() => setConfirmFlask(true)}>
-            Raise a flask
+            {flask === 0 ? 'Raise a flask' : 'Raise the second flask'}
           </button>
         );
       case 'checkIn':
@@ -180,7 +183,9 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
         </span>
         <span className="measure-band">
           held {n(band.floor)} – {n(band.brim)}
-          {flask && <span className="flask-mark"> · flask raised</span>}
+          {flask > 0 && (
+            <span className="flask-mark"> · {flask === 1 ? 'flask raised' : 'two flasks raised'}</span>
+          )}
         </span>
       </p>
 
@@ -221,8 +226,9 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
       {confirmFlask && (
         <div className="confirm calm" role="alertdialog" aria-label="Raise a flask">
           <p>
-            A flask lifts today’s brim to {n(bandFor(target, settings, true).brim)} kcal. Raise it
-            before the meal, never after. {flasks === 1 ? 'It is the last this week.' : ''}
+            {flask === 0 ? 'A flask lifts' : 'A second flask lifts'} today’s brim to{' '}
+            {n(bandFor(target, settings, flask + 1).brim)} kcal. Raise it before the meal, never
+            after. {flasks === 1 ? 'It is the last this week.' : ''}
           </p>
           <div className="pair">
             <button className="button" type="button" onClick={onRaiseFlask}>
@@ -246,6 +252,10 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
       <p className="note" role="status">
         {note || lapsedNote(lapsed)}
       </p>
+
+      <a className="tempted" href="#/cell">
+        I am tempted
+      </a>
     </div>
   );
 }

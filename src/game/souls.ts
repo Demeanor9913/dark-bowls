@@ -134,6 +134,7 @@ export function settle(
 export function flasksLeft(days: Day[], date: DateKey, weekStart: number): number {
   const from = weekStartOf(date, weekStart);
   const to = addDays(from, 7);
-  const spent = days.filter((d) => d.flaskUsed && d.date >= from && d.date < to).length;
+  let spent = 0;
+  for (const d of days) if (d.date >= from && d.date < to) spent += d.flasksUsed;
   return Math.max(0, config.flasks.perWeek - spent);
 }

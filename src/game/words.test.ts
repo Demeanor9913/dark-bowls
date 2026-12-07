@@ -24,8 +24,9 @@ const base: Verdict = {
   calorieTarget: 2000,
   proteinTarget: 140,
   proteinHit: true,
-  flaskUsed: false,
+  flasksUsed: 0,
   souls: settled,
+  level: { before: 2, after: 2 },
 };
 
 const overflow: Verdict = {
@@ -47,9 +48,18 @@ describe('result banners', () => {
   });
 
   it('credits a raised flask', () => {
-    expect(bannerFor({ ...base, calories: 2400, flaskUsed: true }).lines[0]).toBe(
+    expect(bannerFor({ ...base, calories: 2400, flasksUsed: 1 }).lines[0]).toBe(
       '2,400 kcal, held by a raised flask.',
     );
+    expect(bannerFor({ ...base, calories: 2800, flasksUsed: 2 }).lines[0]).toBe(
+      '2,800 kcal, held by two raised flasks.',
+    );
+  });
+
+  it('marks a new level last', () => {
+    const rose = bannerFor({ ...base, level: { before: 2, after: 3 } });
+    expect(rose.soulLines.at(-1)).toBe('You rise. Level 3.');
+    expect(bannerFor(base).soulLines).not.toContain('You rise. Level 2.');
   });
 
   it('notes protein on a held day', () => {

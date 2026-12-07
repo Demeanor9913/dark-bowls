@@ -7,6 +7,12 @@ import { bandFor, canRaiseFlask, flasksLeftNow, pledge, type State } from '../ga
 
 const kcal = (n: number) => n.toLocaleString('en-GB');
 
+const CHOICES = [
+  { count: 0, label: 'None' },
+  { count: 1, label: 'One' },
+  { count: 2, label: 'Both' },
+] as const;
+
 interface Props {
   settings: Settings;
   state: State;
@@ -16,12 +22,12 @@ interface Props {
 
 export function Pledge({ settings, state, clock, onKeep }: Props) {
   const [target, setTarget] = useState(String(settings.calorieTarget));
-  const [flask, setFlask] = useState(false);
+  const [flask, setFlask] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Before anything is typed, see whether a pledge is possible at all.
-  const probe = pledge(state, settings, clock, { calorieTarget: settings.calorieTarget, flask: false });
+  const probe = pledge(state, settings, clock, { calorieTarget: settings.calorieTarget, flasks: 0 });
   if (!probe.ok && !busy) {
     return (
       <div className="stack">
@@ -41,7 +47,7 @@ export function Pledge({ settings, state, clock, onKeep }: Props) {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const step = pledge(state, settings, clock, { calorieTarget: parseWhole(target), flask });
+    const step = pledge(state, settings, clock, { calorieTarget: parseWhole(target), flasks: flask });
     if (!step.ok) {
       setError(step.reason);
       return;
@@ -78,25 +84,32 @@ export function Pledge({ settings, state, clock, onKeep }: Props) {
           : ' '}
       </p>
 
-      <label className={`toggle${flaskOpen ? '' : ' spent'}`}>
-        <input
-          type="checkbox"
-          checked={flask}
-          disabled={!flaskOpen}
-          onChange={(e) => {
-            setFlask(e.target.checked);
-            setError('');
-          }}
-        />
-        <span className="toggle-text">
-          <span className="label">Raise a flask</span>
-          <span className="hint">
-            {flaskOpen
-              ? `Lifts today’s brim by ${config.flasks.extraPercentOfTarget}% for a meal you know is coming. ${flasks} of ${config.flasks.perWeek} left this week.`
-              : 'No flasks remain this week. They refill when the week begins.'}
-          </span>
-        </span>
-      </label>
+      <fieldset className={`flask-choice${flaskOpen ? '' : ' spent'}`}>
+        <legend className="label">Raise a flask</legend>
+        <p className="hint">
+          {flaskOpen
+            ? `Each lifts today’s brim by ${config.flasks.extraPercentOfTarget}% for a meal you know is coming. Both may be raised for a feast. ${flasks} of ${config.flasks.perWeek} left this week.`
+            : 'No flasks remain this week. They refill when the week begins.'}
+        </p>
+        <div className="choices">
+          {CHOICES.map((c) => (
+            <label key={c.count} className="choice">
+              <input
+                type="radio"
+                name="flasks"
+                value={c.count}
+                checked={flask === c.count}
+                disabled={c.count > 0 && (!flaskOpen || c.count > flasks)}
+                onChange={() => {
+                  setFlask(c.count);
+                  setError('');
+                }}
+              />
+              <span>{c.label}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
       <p className="hint">
         The pledge carries {config.souls.pledge} souls. They are banked only if the bowl holds.

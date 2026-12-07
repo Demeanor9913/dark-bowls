@@ -16,7 +16,19 @@ function runLine(days: number): string {
   return days === 1 ? 'A new run begins.' : `Unbroken, ${n(days)} days.`;
 }
 
+/** Shown when banked souls carried the bearer to a new level. */
+export function levelLine(v: Verdict): string | null {
+  return v.level.after > v.level.before ? `You rise. Level ${n(v.level.after)}.` : null;
+}
+
 export function bannerFor(v: Verdict): BannerText {
+  const text = judged(v);
+  const rose = levelLine(v);
+  if (rose) text.soulLines.push(rose);
+  return text;
+}
+
+function judged(v: Verdict): BannerText {
   const s = v.souls;
   const protein = v.proteinHit
     ? 'Your strength was fed.'
@@ -32,8 +44,8 @@ export function bannerFor(v: Verdict): BannerText {
       return {
         title: 'Bowl held',
         lines: [
-          v.flaskUsed
-            ? `${n(v.calories)} kcal, held by a raised flask.`
+          v.flasksUsed > 0
+            ? `${n(v.calories)} kcal, held by ${v.flasksUsed === 1 ? 'a raised flask' : 'two raised flasks'}.`
             : `${n(v.calories)} of ${n(v.calorieTarget)} kcal. The measure was kept.`,
           protein,
         ],

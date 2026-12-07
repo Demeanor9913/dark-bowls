@@ -44,7 +44,8 @@ export function CheckIn({ settings, state, clock, date, onJudged }: Props) {
   }
 
   const target = day?.calorieTarget ?? settings.calorieTarget;
-  const band = bandFor(target, settings, day?.flaskUsed ?? false);
+  const flasks = day?.flasksUsed ?? 0;
+  const band = bandFor(target, settings, flasks);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -82,7 +83,7 @@ export function CheckIn({ settings, state, clock, date, onJudged }: Props) {
         <br />
         <span className="hint">
           Held between {kcal(band.floor)} and {kcal(band.brim)} kcal
-          {day?.flaskUsed ? ', with a flask' : ''}.
+          {flasks === 1 ? ', with a flask' : flasks === 2 ? ', with two flasks' : ''}.
           {(day?.soulsEarned ?? 0) > 0 && ` ${kcal(day!.soulsEarned)} souls carried.`}
         </span>
       </p>
