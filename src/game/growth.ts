@@ -79,6 +79,11 @@ export function hollowingFrom(days: Day[]): number {
   return h;
 }
 
+/** Bosses beaten: boss days held on target. */
+export function bossesBeaten(days: Day[]): number {
+  return days.filter((d) => d.bossName !== null && d.outcome === 'onTarget').length;
+}
+
 /** The character with level, stats and hollowing brought up to date with the days. */
 export function grow(character: Character, days: Day[]): Character {
   return {

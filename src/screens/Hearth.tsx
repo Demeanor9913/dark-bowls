@@ -6,6 +6,7 @@ import { daysBetween, longDate, type Clock, type DateKey } from '../game/dates';
 import {
   actions,
   bandFor,
+  canSetBoss,
   closeKitchen,
   flasksLeftNow,
   raiseFlask,
@@ -160,6 +161,9 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
   const kindled = today?.pledged ?? false;
   const sealed = today?.checkpointDone ?? false;
   const quiet = rest.map((a) => [a, quietLink(a)] as const).filter(([, link]) => link);
+  const boss = today?.bossName ?? null;
+  // Before the pledge the boss is named on the pledge itself.
+  const bossOpen = kindled && canSetBoss(state, settings, clock);
 
   return (
     <div className="stack hearth">
@@ -214,6 +218,13 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
         </div>
       </dl>
 
+      {boss && (
+        <p className="boss-line">
+          <span>{today?.outcome === 'onTarget' ? 'Boss felled' : today?.outcome ? 'The boss stood' : 'Today’s boss'}</span>
+          {boss}
+        </p>
+      )}
+
       {character.droppedSouls > 0 && (
         <p className="dropped">
           {n(character.droppedSouls)} souls lie where you dropped them. Hold the next bowl to
@@ -241,11 +252,16 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
         </div>
       )}
 
-      {quiet.length > 0 && !confirmFlask && (
+      {(quiet.length > 0 || bossOpen) && !confirmFlask && (
         <ul className="quiet-links">
           {quiet.map(([a, link]) => (
             <li key={a.kind === 'checkIn' ? a.date : a.kind}>{link}</li>
           ))}
+          {bossOpen && (
+            <li>
+              <a href="#/pledge">{boss ? 'Change the boss' : 'Mark today as a boss day'}</a>
+            </li>
+          )}
         </ul>
       )}
 

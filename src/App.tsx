@@ -9,6 +9,7 @@ import { flasksLeft, newCharacter } from './game/souls';
 import { Bearer } from './screens/Bearer';
 import { Cell } from './screens/Cell';
 import { CheckIn } from './screens/CheckIn';
+import { Chronicle } from './screens/Chronicle';
 import { Hearth } from './screens/Hearth';
 import { Pledge } from './screens/Pledge';
 import { SettingsScreen } from './screens/SettingsScreen';
@@ -19,6 +20,7 @@ type Route =
   | { name: 'rest'; date: DateKey | null }
   | { name: 'cell' }
   | { name: 'bearer' }
+  | { name: 'chronicle' }
   | { name: 'settings' };
 
 function routeFromHash(): Route {
@@ -27,6 +29,7 @@ function routeFromHash(): Route {
   if (hash === '#/pledge') return { name: 'pledge' };
   if (hash === '#/cell') return { name: 'cell' };
   if (hash === '#/bearer') return { name: 'bearer' };
+  if (hash === '#/chronicle') return { name: 'chronicle' };
   const rest = /^#\/rest(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(hash);
   if (rest) return { name: 'rest', date: rest[1] ?? null };
   return { name: 'hearth' };
@@ -194,7 +197,12 @@ export function App() {
         {ready?.settings && route.name === 'cell' && (
           <Cell settings={ready.settings} state={ready.state} clock={clock} onKeep={keepDay} />
         )}
-        {ready && route.name === 'bearer' && <Bearer character={ready.state.character} />}
+        {ready && route.name === 'bearer' && (
+          <Bearer character={ready.state.character} days={ready.state.days} />
+        )}
+        {ready && route.name === 'chronicle' && (
+          <Chronicle settings={ready.settings} state={ready.state} clock={clock} />
+        )}
         {ready && !ready.settings && needsMeasure && (
           <Hearth settings={null} state={ready.state} clock={clock} lapsed={ready.lapsed} onKeep={keepDay} />
         )}
@@ -209,6 +217,9 @@ export function App() {
           </a>
           <a href="#/bearer" aria-current={route.name === 'bearer' ? 'page' : undefined}>
             Bearer
+          </a>
+          <a href="#/chronicle" aria-current={route.name === 'chronicle' ? 'page' : undefined}>
+            Chronicle
           </a>
           <a href="#/settings" aria-current={route.name === 'settings' ? 'page' : undefined}>
             Settings

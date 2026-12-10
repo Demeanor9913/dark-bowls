@@ -16,9 +16,13 @@ import {
   passTime,
   pledge,
   raiseFlask,
+  setBoss,
+  canSetBoss,
+  bossNameFrom,
   type State,
 } from './rules';
 import { newCharacter } from './souls';
+import { TROPHIES } from './trophies';
 
 const settings: Settings = {
   calorieTarget: 2000,
@@ -296,8 +300,8 @@ describe('check-in', () => {
   });
 
   it('notes when the banked souls bring a new level', () => {
-    const s = state([day(TODAY, { soulsEarned: 0 })], { bankedSouls: 80 });
-    // 80 + 200 for the day: past the 100 that level 2 costs, short of level 3's 300.
+    const s = state([day(TODAY, { soulsEarned: 0 })], { bankedSouls: 400 });
+    // 400 + 200 for the day: past the 500 that level 2 costs, short of level 3's 1,500.
     expect(ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 0 })).verdict.level).toEqual({
       before: 1,
       after: 2,
@@ -546,5 +550,173 @@ describe('what comes next', () => {
   it('rests once today is judged', () => {
     const days = [day('2026-11-29', { outcome: 'onTarget' }), day(TODAY, { outcome: 'onTarget' })];
     expect(actions(state(days), settings, evening)).toEqual([]);
+  });
+});
+
+describe('boss days', () => {
+  const lastMinute = at('19:59');
+  const onTheHour = at('20:00');
+
+  it('are marked and named with the pledge', () => {
+    const r = ok(pledge(state(), settings, morning, { calorieTarget: 2000, flasks: 0, bossName: '  The  Long Table ' }));
+    expect(r.day).toMatchObject({ pledged: true, bossName: 'The Long Table', soulsEarned: 50 });
+  });
+
+  it('are not marked when the pledge names none', () => {
+    expect(ok(pledge(state(), settings, morning, noFlask())).day.bossName).toBeNull();
+    expect(ok(pledge(state(), settings, morning, { ...noFlask(), bossName: null })).day.bossName).toBeNull();
+  });
+
+  it('keep a boss named before the pledge, unless the pledge says otherwise', () => {
+    const s = state([day(TODAY, { bossName: 'Midwinter' })]);
+    expect(ok(pledge(s, settings, morning, noFlask())).day.bossName).toBe('Midwinter');
+    expect(ok(pledge(s, settings, morning, { ...noFlask(), bossName: null })).day.bossName).toBeNull();
+  });
+
+  it('need a name, and not too long a one', () => {
+    expect(bossNameFrom('   ').ok).toBe(false);
+    expect(bossNameFrom('x'.repeat(40)).ok).toBe(true);
+    expect(bossNameFrom('x'.repeat(41)).ok).toBe(false);
+    expect(pledge(state(), settings, morning, { ...noFlask(), bossName: ' ' }).ok).toBe(false);
+    expect(setBoss(state(), settings, morning, '').ok).toBe(false);
+  });
+
+  it('can be set, renamed and unmarked until the kitchen closes', () => {
+    let s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50 });
+    const set = ok(setBoss(s, settings, morning, 'The Long Table'));
+    expect(set.day).toEqual(day(TODAY, { pledged: true, soulsEarned: 50, bossName: 'The Long Table' }));
+    // Naming a boss carries no souls and changes nothing else.
+    expect(set.character).toEqual(s.character);
+    s = { days: [set.day], character: set.character };
+    expect(ok(setBoss(s, settings, lastMinute, 'The Wedding')).day.bossName).toBe('The Wedding');
+    expect(ok(setBoss(s, settings, lastMinute, null)).day.bossName).toBeNull();
+    expect(canSetBoss(s, settings, lastMinute)).toBe(true);
+  });
+
+  it('can be set on a day not yet pledged', () => {
+    expect(ok(setBoss(state(), settings, morning, 'The Long Table')).day).toEqual(
+      day(TODAY, { bossName: 'The Long Table' }),
+    );
+  });
+
+  it('cannot be set, changed or unmarked once the kitchen has closed', () => {
+    const s = state([day(TODAY, { pledged: true, bossName: 'The Long Table' })]);
+    for (const clock of [onTheHour, evening, at('23:59')]) {
+      expect(canSetBoss(s, settings, clock)).toBe(false);
+      expect(setBoss(s, settings, clock, 'An easier name').ok).toBe(false);
+      expect(setBoss(s, settings, clock, null).ok).toBe(false);
+      expect(setBoss(state(), settings, clock, 'Named too late').ok).toBe(false);
+    }
+  });
+
+  it('cannot be set on a day already at rest', () => {
+    const s = state([day(TODAY, { outcome: 'onTarget', calories: 2000 })]);
+    expect(setBoss(s, settings, morning, 'After the fact').ok).toBe(false);
+  });
+
+  it('never reach back to a day before today', () => {
+    // Yesterday is still open, but the boss is set on today alone.
+    const s = state([day('2026-11-29', { pledged: true })]);
+    const r = ok(setBoss(s, settings, morning, 'The Long Table'));
+    expect(r.day.date).toBe(TODAY);
+  });
+
+  const bossDay = (extra: Partial<Day> = {}) =>
+    day(TODAY, { pledged: true, checkpointDone: true, soulsEarned: 100, bossName: 'The Long Table', ...extra });
+
+  it('pay three times the day’s reward when beaten, and award a trophy', () => {
+    const s = state([bossDay()], { carriedSouls: 100 });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 150 }, 0));
+    // (100 carried + 200 for the day + 50 for protein) × 3.
+    expect(r.verdict.souls).toMatchObject({ banked: 1050, bossMultiplier: 3 });
+    expect(r.character.bankedSouls).toBe(1050);
+    expect(r.day.soulsEarned).toBe(1050);
+    const trophy = { id: TROPHIES[0]!.id, bossName: 'The Long Table', date: TODAY };
+    expect(r.verdict.boss).toEqual({ name: 'The Long Table', beaten: true, trophy });
+    expect(r.character.inventory).toEqual([trophy]);
+  });
+
+  it('triple the unbroken bonus too, but not reclaimed souls', () => {
+    const s = state([bossDay()], { carriedSouls: 100, unbrokenDays: 4, droppedSouls: 80 });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 150 }, 0));
+    // 350 × 1.2 = 420, × 3 = 1,260. The 80 reclaimed are added once.
+    expect(r.verdict.souls).toMatchObject({ banked: 1260, bonusPercent: 20, reclaimed: 80 });
+    expect(r.character.bankedSouls).toBe(1340);
+  });
+
+  it('pay an ordinary day once', () => {
+    const s = state([bossDay({ bossName: null })], { carriedSouls: 100 });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 150 }, 0));
+    expect(r.verdict.souls).toMatchObject({ banked: 350, bossMultiplier: 1 });
+    expect(r.verdict.boss).toBeNull();
+    expect(r.character.inventory).toEqual([]);
+  });
+
+  it('can be beaten with a flask raised', () => {
+    const s = state([bossDay({ flasksUsed: 2 })], { carriedSouls: 100 });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2900, protein: 0 }, 0));
+    expect(r.verdict.boss?.beaten).toBe(true);
+    expect(r.verdict.souls.banked).toBe(900);
+  });
+
+  it('carry no extra penalty when lost', () => {
+    const boss = state([bossDay()], { carriedSouls: 100, bankedSouls: 700 });
+    const plain = state([bossDay({ bossName: null })], { carriedSouls: 100, bankedSouls: 700 });
+    for (const calories of [2600, 1000]) {
+      const lost = ok(checkIn(boss, TODAY, settings, evening, { calories, protein: 150 }, 0));
+      const same = ok(checkIn(plain, TODAY, settings, evening, { calories, protein: 150 }, 0));
+      expect(lost.verdict.souls).toEqual(same.verdict.souls);
+      expect(lost.character).toEqual(same.character);
+      expect(lost.verdict.boss).toEqual({ name: 'The Long Table', beaten: false, trophy: null });
+      expect(lost.character.inventory).toEqual([]);
+    }
+  });
+
+  it('carry no extra penalty when the day goes unlogged', () => {
+    const later = at('08:00', '2026-12-04');
+    const boss = passTime(state([bossDay()], { carriedSouls: 100, bankedSouls: 700 }), settings, later);
+    const plain = passTime(state([bossDay({ bossName: null })], { carriedSouls: 100, bankedSouls: 700 }), settings, later);
+    expect(boss.character).toEqual(plain.character);
+    expect(boss.character.inventory).toEqual([]);
+  });
+
+  it('award a trophy not yet owned, chosen by the roll', () => {
+    const owned = TROPHIES.slice(0, 3).map((t) => ({ id: t.id, bossName: 'Before', date: '2026-11-01' }));
+    const s = state([bossDay()], { carriedSouls: 100, inventory: owned });
+    const first = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 0 }, 0));
+    expect(first.verdict.boss?.trophy?.id).toBe(TROPHIES[3]!.id);
+    const last = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 0 }, 0.9999));
+    expect(last.verdict.boss?.trophy?.id).toBe(TROPHIES.at(-1)!.id);
+    expect(last.character.inventory).toHaveLength(4);
+    expect(last.character.inventory.slice(0, 3)).toEqual(owned);
+  });
+
+  it('never award a trophy twice, through a whole pool of bosses', () => {
+    let s = state();
+    for (let i = 0; i < TROPHIES.length; i++) {
+      const date = addDays(TODAY, i);
+      s = { ...s, days: [...s.days, day(date, { bossName: `Boss ${i}` })] };
+      const r = ok(checkIn(s, date, settings, at('21:00', date), { calories: 2000, protein: 0 }, (i * 0.37) % 1));
+      s = { days: s.days.map((d) => (d.date === date ? r.day : d)), character: r.character };
+    }
+    const ids = s.character.inventory.map((t) => t.id);
+    expect(new Set(ids).size).toBe(TROPHIES.length);
+    expect(s.character.inventory[5]).toMatchObject({ bossName: 'Boss 5', date: addDays(TODAY, 5) });
+  });
+
+  it('still pay threefold when every trophy is owned, with no trophy', () => {
+    const all = TROPHIES.map((t) => ({ id: t.id, bossName: 'Before', date: '2026-11-01' }));
+    const s = state([bossDay()], { carriedSouls: 100, inventory: all });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 150 }, 0.5));
+    expect(r.verdict.souls.banked).toBe(1050);
+    expect(r.verdict.boss).toEqual({ name: 'The Long Table', beaten: true, trophy: null });
+    expect(r.character.inventory).toEqual(all);
+  });
+
+  it('work on data kept before bosses: no boss, an empty inventory', () => {
+    const s = state([day(TODAY, { pledged: true, soulsEarned: 50 })], { carriedSouls: 50, inventory: [] });
+    const r = ok(checkIn(s, TODAY, settings, evening, { calories: 2000, protein: 150 }));
+    expect(r.verdict.boss).toBeNull();
+    expect(r.verdict.souls.banked).toBe(300);
   });
 });

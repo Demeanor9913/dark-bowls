@@ -2,11 +2,12 @@
 // Every function takes the moment it should reason about as a Clock, and the
 // whole stored state, and returns the records that changed.
 
-import type { Character, Day, Outcome, Settings } from '../data/types';
+import type { Character, Day, Outcome, Settings, TrophyWon } from '../data/types';
 import { config } from './config';
 import { addDays, daysBetween, minutesOf, type Clock, type DateKey } from './dates';
 import { levelFor } from './growth';
 import { carry, flasksLeft, settle, type Settlement } from './souls';
+import { ownedTrophies, pickTrophy } from './trophies';
 
 // ── The Bowl ────────────────────────────────────────────────────────────────
 
@@ -113,12 +114,58 @@ export function canRaiseFlask(state: State, settings: Settings, clock: Clock): b
   return flaskRefusal(state, settings, clock) === null;
 }
 
-/** Morning: confirm the day's measure, and perhaps raise one or both flasks. Until the kitchen closes. */
+// ── Bosses ──────────────────────────────────────────────────────────────────
+
+/** A boss's name as it will be kept, or why it cannot be. */
+export function bossNameFrom(text: string): { ok: true; name: string } | { ok: false; reason: string } {
+  const name = text.trim().replace(/\s+/g, ' ');
+  if (name === '') return { ok: false, reason: 'Give the boss a name.' };
+  if (name.length > config.boss.nameMaxLength) {
+    return { ok: false, reason: `A shorter name. ${config.boss.nameMaxLength} letters at most.` };
+  }
+  return { ok: true, name };
+}
+
+/** Why today's boss cannot be set or changed now, or null if it can. */
+function bossRefusal(state: State, settings: Settings, clock: Clock): string | null {
+  if (isClosed(find(state.days, clock.date))) return 'This day is already at rest.';
+  if (kitchenHasClosed(settings, clock)) {
+    return 'A boss is named before the kitchen closes, never after.';
+  }
+  return null;
+}
+
+export function canSetBoss(state: State, settings: Settings, clock: Clock): boolean {
+  return bossRefusal(state, settings, clock) === null;
+}
+
+/**
+ * Marks today as a boss day and names the boss, renames it, or (with null)
+ * unmarks the day. Until the kitchen closes, never afterwards. Carries no souls.
+ */
+export function setBoss(state: State, settings: Settings, clock: Clock, name: string | null): Step {
+  const refusal = bossRefusal(state, settings, clock);
+  if (refusal) return { ok: false, reason: refusal };
+  let bossName: string | null = null;
+  if (name !== null) {
+    const named = bossNameFrom(name);
+    if (!named.ok) return named;
+    bossName = named.name;
+  }
+  const day = { ...(find(state.days, clock.date) ?? blankDay(clock.date, settings)), bossName };
+  return { ok: true, day, character: state.character };
+}
+
+/**
+ * Morning: confirm the day's measure, and perhaps raise one or both flasks or
+ * name a boss. Until the kitchen closes. A bossName left out keeps any boss
+ * already named; null unmarks the day.
+ */
 export function pledge(
   state: State,
   settings: Settings,
   clock: Clock,
-  input: { calorieTarget: number; flasks: number },
+  input: { calorieTarget: number; flasks: number; bossName?: string | null },
 ): Step {
   const day = find(state.days, clock.date);
   if (day?.pledged) return { ok: false, reason: 'The hearth is already kindled.' };
@@ -137,8 +184,18 @@ export function pledge(
     const refusal = flaskRefusal(state, settings, clock, input.flasks);
     if (refusal) return { ok: false, reason: refusal };
   }
+  let bossName = day?.bossName ?? null;
+  if (input.bossName !== undefined) {
+    bossName = null;
+    if (input.bossName !== null) {
+      const named = bossNameFrom(input.bossName);
+      if (!named.ok) return named;
+      bossName = named.name;
+    }
+  }
   const base: Day = {
     ...(day ?? blankDay(clock.date, settings)),
+    bossName,
     calorieTarget: input.calorieTarget,
     proteinTarget: settings.proteinTarget,
     pledged: true,
@@ -218,6 +275,11 @@ export interface Verdict {
   proteinHit: boolean;
   flasksUsed: number;
   souls: Settlement;
+  /**
+   * The day's boss, if it had one. Beaten when the day was held on target. A
+   * beaten boss yields a trophy, unless every trophy is already owned.
+   */
+  boss: { name: string; beaten: boolean; trophy: TrophyWon | null } | null;
   /** The bearer's level before and after the souls were banked. */
   level: { before: number; after: number };
 }
@@ -230,7 +292,8 @@ export function inCheckInWindow(date: DateKey, clock: Clock): boolean {
 
 /**
  * Rest at the fire: enter the day's totals, have the day judged and its souls
- * settled. Days are brought to the fire in order, oldest first.
+ * settled. Days are brought to the fire in order, oldest first. A boss day
+ * held on target wins one trophy not yet owned; `roll` (0 up to 1) picks which.
  */
 export function checkIn(
   state: State,
@@ -238,6 +301,7 @@ export function checkIn(
   settings: Settings,
   clock: Clock,
   entry: { calories: number; protein: number },
+  roll: number = Math.random(),
 ): { ok: true; day: Day; character: Character; verdict: Verdict } | { ok: false; reason: string } {
   const day = find(state.days, date);
   if (isClosed(day)) return { ok: false, reason: 'This day is already at rest.' };
@@ -263,10 +327,25 @@ export function checkIn(
     outcome,
     proteinHit,
   );
+  let character = settled.character;
+  let boss: Verdict['boss'] = null;
+  if (base.bossName !== null) {
+    const beaten = outcome === 'onTarget';
+    let trophy: TrophyWon | null = null;
+    if (beaten) {
+      const owned = ownedTrophies(character.inventory);
+      const item = pickTrophy(owned.map((t) => t.won.id), roll);
+      if (item) {
+        trophy = { id: item.id, bossName: base.bossName, date };
+        character = { ...character, inventory: [...character.inventory, trophy] };
+      }
+    }
+    boss = { name: base.bossName, beaten, trophy };
+  }
   return {
     ok: true,
     day: settled.day,
-    character: settled.character,
+    character,
     verdict: {
       date,
       outcome,
@@ -278,9 +357,10 @@ export function checkIn(
       proteinHit,
       flasksUsed: base.flasksUsed,
       souls: settled.settlement,
+      boss,
       level: {
         before: levelFor(state.character.bankedSouls),
-        after: levelFor(settled.character.bankedSouls),
+        after: levelFor(character.bankedSouls),
       },
     },
   };

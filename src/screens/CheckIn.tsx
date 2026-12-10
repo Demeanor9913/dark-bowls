@@ -86,6 +86,12 @@ export function CheckIn({ settings, state, clock, date, onJudged }: Props) {
           {flasks === 1 ? ', with a flask' : flasks === 2 ? ', with two flasks' : ''}.
           {(day?.soulsEarned ?? 0) > 0 && ` ${kcal(day!.soulsEarned)} souls carried.`}
         </span>
+        {day?.bossName && (
+          <>
+            <br />
+            <span className="hint boss-hint">The boss: {day.bossName}.</span>
+          </>
+        )}
       </p>
       <div className="pair">
         <NumberField

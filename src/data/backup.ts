@@ -4,9 +4,13 @@ import { config } from '../game/config';
 import type { AppData, Character, Day } from './types';
 
 export const BACKUP_APP = 'dark-bowls';
-/** Version 2 (step 4): days hold flasksUsed and temptationHeld. Version 1 files still import. */
-export const BACKUP_SCHEMA = 2;
-const READABLE_SCHEMAS = [1, 2];
+/**
+ * Version 2 (step 4): days hold flasksUsed and temptationHeld.
+ * Version 3 (step 5): the character's inventory holds trophies won.
+ * Version 1 and 2 files still import.
+ */
+export const BACKUP_SCHEMA = 3;
+const READABLE_SCHEMAS = [1, 2, 3];
 
 export interface BackupFile extends AppData {
   app: typeof BACKUP_APP;
@@ -64,6 +68,13 @@ function isDay(v: unknown): v is Day {
   );
 }
 
+const isTrophyWon = (v: unknown) =>
+  isObject(v) &&
+  typeof v.id === 'string' &&
+  typeof v.bossName === 'string' &&
+  typeof v.date === 'string' &&
+  /^\d{4}-\d{2}-\d{2}$/.test(v.date);
+
 function isCharacter(v: unknown): v is Character {
   return (
     isObject(v) &&
@@ -79,7 +90,8 @@ function isCharacter(v: unknown): v is Character {
     isCount(v.hollowing) &&
     isCount(v.unbrokenDays) &&
     isCount(v.flasksLeft) &&
-    Array.isArray(v.inventory)
+    Array.isArray(v.inventory) &&
+    v.inventory.every(isTrophyWon)
   );
 }
 

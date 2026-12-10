@@ -5,6 +5,8 @@
 //
 //   on target  carried + day reward + protein, times the unbroken bonus, are
 //              banked. Any dropped souls are reclaimed. The run grows by one.
+//              On a boss day the banked reward is paid three times over;
+//              reclaimed souls are not multiplied.
 //   under      neutral: the day's carried souls are banked as they are, with
 //              no reward. The run and any dropped souls are left as they were.
 //   overflow   the day's carried souls are dropped. Souls already dropped by
@@ -55,6 +57,8 @@ export interface Settlement {
   banked: number;
   /** The unbroken bonus applied to the reward, as a percent. */
   bonusPercent: number;
+  /** How many times over the reward was paid: 3 for a beaten boss, otherwise 1. */
+  bossMultiplier: number;
   /** Whether the protein reward was paid. */
   proteinPaid: boolean;
   /** Dropped souls recovered by this day. */
@@ -85,6 +89,7 @@ export function settle(
     carried,
     banked: 0,
     bonusPercent: 0,
+    bossMultiplier: 1,
     proteinPaid: false,
     reclaimed: 0,
     dropped: 0,
@@ -99,11 +104,13 @@ export function settle(
     case 'onTarget': {
       const bonusPercent = unbrokenBonusPercent(character.unbrokenDays);
       const reward = carried + config.souls.onTargetDay + (proteinHit ? config.souls.proteinHit : 0);
-      const banked = Math.round((reward * (100 + bonusPercent)) / 100);
+      const bossMultiplier = day.bossName ? config.boss.rewardMultiplier : 1;
+      const banked = Math.round((reward * (100 + bonusPercent)) / 100) * bossMultiplier;
       s = {
         ...base,
         banked,
         bonusPercent,
+        bossMultiplier,
         proteinPaid: proteinHit,
         reclaimed: character.droppedSouls,
         unbrokenDays: character.unbrokenDays + 1,
