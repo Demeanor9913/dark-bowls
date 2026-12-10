@@ -29,7 +29,7 @@ Build an installable web app (PWA) with no backend, so everything runs and stays
 
 Each day has three touchpoints, and souls earned before the final check-in are only carried, not banked.
 
-1. **Kindle the hearth (morning).** Confirm today's calorie target, pre-filled from settings. Optionally flag the day as a boss day and name it, or spend one or both flasks. Pledging earns carried souls.
+1. **Kindle the hearth (morning).** Confirm today's calorie target, pre-filled from settings. Optionally mark the day as a boss day and name the boss, or spend one or both flasks. Pledging earns carried souls. The boss can be set, renamed or removed until the kitchen closes, never afterwards.
 2. **Kitchen closed (evening checkpoint, default 20:00).** One tap seals the day and earns more carried souls. It can be tapped once per day and is taken on trust.
 3. **Rest at the fire (end of day, or next morning).** Enter calories and protein from Nutracheck. The app judges the day, banks or drops the carried souls and shows a full-screen result banner.
 
@@ -46,16 +46,25 @@ Nine systems sit on top of the daily loop. The numbers are starting defaults and
 | Dropped souls | On an overflow, carried souls are dropped. The next on-target day reclaims them; a second miss in a row loses them. An unlogged day counts as a miss: it loses souls already dropped, and its own carried souls fade rather than drop. Banked souls are never lost. | One day to reclaim |
 | Unbroken days | Count of consecutive on-target days, which multiplies the day's reward. The bonus counts the run before the day, so the first on-target day earns +0% and the second +5%. It covers the whole day's reward, carried souls included, but not reclaimed souls. An overflow or unlogged day ends the run. | +5% per day, capped at +50% |
 | Flasks | Planned flex meals. A charge raises that day's upper limit, and must be spent before the meal, never afterwards. Both weekly charges can be raised on the same day, and their lifts add together. | 2 per week, refill Monday, +20% of target each (+40% with both) |
-| Bosses | A hard day flagged and named in advance (a meal out, a party, Christmas). Winning pays extra and awards a trophy item with original lore text. Losing carries no extra penalty. | Reward x3 |
-| Levels and stats | Banked souls buy levels. Stats grow from behaviour: Vigour (on-target days), Strength (protein hits), Endurance (longest unbroken run), Faith (pledges kept, and temptations held). They unlock titles and gear, all cosmetic. | Level cost: 100 x level |
+| Bosses | A hard day marked and named in advance (a meal out, a party, Christmas), on the Pledge screen, until the kitchen closes. Beating the boss means ending that day on target: it pays three times the day's reward and awards one trophy item with original lore text. Losing carries no extra penalty. See below. | Reward x3, one trophy |
+| Levels and stats | Banked souls buy levels. Stats grow from behaviour: Vigour (on-target days), Strength (protein hits), Endurance (longest unbroken run), Faith (pledges kept, and temptations held). They unlock titles and gear, all cosmetic. | Level cost: 500 x level |
 | Hollowing | A 0 to 5 meter that rises with each unlogged day and falls with each check-in, whatever the result. The character portrait decays as it rises. Cosmetic only. | +1 unlogged, -1 per check-in |
 | Temptation | An "I am tempted" button on the Hearth opens a dungeon cell, where Ealdred talks you out of overeating. The first "I held" of a day earns carried souls and counts towards Faith. See below. | 25 carried souls, once a day |
+
+## Bosses, trophies and the Chronicle (step 5)
+
+- **Marking a boss day:** a toggle on the Pledge screen marks today as a boss day, and the boss must be given a name (1 to 40 characters). After the pledge, the Hearth links back to the same screen to name, rename or remove the boss. All of this stops when the kitchen closes (the checkpoint time): from then on the boss cannot be set, changed or removed, and a day already at rest can never be marked.
+- **Beating a boss:** a boss day that ends on target. A raised flask counts as usual. The whole day's reward (carried souls, the on-target reward and protein, after the unbroken bonus) is paid three times. Reclaimed souls are not multiplied.
+- **Losing:** an overflow, an under day or an unlogged day on a boss day is settled exactly as on any other day. Nothing extra is lost and no trophy is awarded.
+- **Trophies:** a pool of 36 original items, each with a name and two or three sentences of lore, in `src/game/trophies.ts`. Beating a boss awards one the player does not yet own, picked at random, and records the boss's name and the date with it. Once all are owned, a beaten boss still pays three times but awards nothing.
+- **Chronicle:** a month calendar of past days, each marked by its outcome (held, overflowed, unfilled, unrecorded, or still open), with boss days marked. Tapping a day shows its details: outcome, calories and protein against their targets, souls banked, flasks, the boss and any trophy. Below it, a shelf of trophies won, newest first, each with its lore, the boss it came from and the date.
+- **Bearer:** shows the count of bosses beaten, and lists trophies under gear.
 
 ## Temptation dungeon (step 4)
 
 A small "I am tempted" button sits on the Hearth at all times. It opens a dungeon cell. In the next cell, locked away, is Ealdred, a crazed cleric who talks you out of overeating.
 
-- **Ealdred:** an original character drawn in CSS and SVG. He is unhinged, fervent and oddly fond of you. He rants; he never insults, shames or mentions your body.
+- **Ealdred:** an original character, painted in SVG (or shown from the optional image, see Art). He is unhinged, fervent and oddly fond of you. He rants; he never insults, shames or mentions your body.
 - **Lines:** one line at a time, picked at random from a pool of at least 40 original lines. Some use what is at stake today: carried souls, unbroken days and calories left in the Bowl.
 - **Calories left:** the app does not know what has been eaten during the day, so the cell offers an optional "eaten so far" field. The number is used for that visit only and is never stored.
 - **Vigil:** an optional two-minute vigil timer, with a new line every 20 seconds.
@@ -81,7 +90,9 @@ Seven screens cover v1, and the home screen always shows one large button for th
 - **Type:** an open-licence serif such as EB Garamond or Cormorant Garamond.
 - **Banners:** large, letter-spaced serif text across the screen, for example "BOWL HELD" on target and "OVERFLOWED" on a miss.
 - **Voice:** terse, melancholy, second person. Never chirpy and never shaming.
-- **Art:** CSS and SVG only in v1.
+- **Art:** Ealdred and the Bearer are painted in SVG in a realistic, painterly style: natural proportions, soft shading from a single firelight, and brush and grain texture. Not a cartoon look. Everything else is CSS and SVG.
+- **Image slots:** each character has an optional image. If `public/art/bearer.webp` or `public/art/ealdred.webp` exists when the app is built, it is shown instead of the painting (bearer 4:5 portrait, for example 800 x 1000; Ealdred 16:13 landscape, for example 1280 x 1040). The images must be original or open-licence.
+- **Hollowing on the portrait:** there is one Bearer portrait, painted or image. Hollowing is shown on it with filters (colour and light drain away) and overlays (a closing dark, ash, and cracks). The painted portrait also sinks its eye sockets and, at 5, shows ember eyes. Gear is drawn on the painted portrait only.
 - **Loading:** from step 4, index.html paints the dark background and bowl mark before React mounts, with iPhone launch images to match, and the manifest and theme colours set to the same near-black.
 - **Sound (step 6):** all audio is synthesised in code with the Web Audio API; no audio files. Short stings for the pledge, closing the kitchen and each result banner, plus an optional quiet ambient drone. Sound starts only after the first tap. Separate Settings toggles for stings and drone, both off by default.
 - **Originality:** the style is an homage. All art, icons, names, lore and sound must be original or open-licence, with nothing copied from FromSoftware's games.
@@ -106,7 +117,7 @@ Three stored records are enough, and the game rules should be a pure, unit-teste
 | --- | --- |
 | Settings | calorieTarget, proteinTarget, bandLow, bandHigh, checkpointTime, weekStart |
 | Day | date, calorieTarget, proteinTarget, pledged, bossName, flasksUsed (0 to 2), checkpointDone, calories, protein, outcome (onTarget, overflow, under, unlogged), soulsEarned, temptationHeld |
-| Character | bankedSouls, carriedSouls, droppedSouls, level, stats, hollowing, unbrokenDays, flasksLeft, inventory |
+| Character | bankedSouls, carriedSouls, droppedSouls, level, stats, hollowing, unbrokenDays, flasksLeft, inventory (trophies won: id, bossName, date) |
 
 Build in this order, with a working app at the end of each step:
 
@@ -120,7 +131,7 @@ Build in this order, with a working app at the end of each step:
 
 Steps 1 to 3 are the v1 worth a week of real use before building the rest.
 
-Days stored before step 4 hold flaskUsed (true or false); they are read as flasksUsed 1 or 0, with temptationHeld false. Backups are schema 2 from step 4; schema 1 files still import.
+Days stored before step 4 hold flaskUsed (true or false); they are read as flasksUsed 1 or 0, with temptationHeld false. Backups are schema 2 from step 4 and schema 3 from step 5 (the inventory holds trophies); schema 1 and 2 files still import. Data kept before step 5 needs no change: no day has a boss and the inventory is empty.
 
 ## Open questions
 
@@ -136,7 +147,10 @@ Days stored before step 4 hold flaskUsed (true or false); they are read as flask
 - **Unbroken bonus:** counts the run before the day; applies to the day's reward, not reclaimed souls.
 - **Check-in order:** oldest open day first.
 - **Flasks:** both weekly charges may be raised on one day; their lifts add (+40% of target).
-- **Levels:** reached by banked souls, which are never spent, so a level can never be lost. Level L to L+1 costs 100 x L.
+- **Levels:** reached by banked souls, which are never spent, so a level can never be lost. Level L to L+1 costs 500 x L (raised from 100 x L to slow levels down). The level is always worked out from banked souls, so existing characters are re-read on the new scale the next time the app opens; no souls are lost.
 - **Stats and hollowing:** worked out from the stored days, not counted up, so existing data counts at once. Strength counts protein met on any day brought to the fire. Endurance follows the unbroken run, which under days pause. A pledge is kept when its day is held on target.
 - **Temptation:** the eaten-so-far number is never stored. A hold after the day is at rest earns nothing.
 - **Service worker:** every page load is answered from cache. A new deploy is fetched in the background and the page moves onto it within a few seconds of opening, or the next time the app is brought back.
+- **Bosses:** set on the Pledge screen until the kitchen closes. The x3 covers the day's whole reward including the unbroken bonus, but not reclaimed souls. Bosses beaten are counted from the stored days.
+- **Trophies:** 36 in the pool, never awarded twice. Each records its boss and date. When all are owned, a beaten boss pays but awards none.
+- **Portraits:** painted in SVG, with an optional image slot for each, found at build time. Hollowing is filters and overlays on the one portrait.

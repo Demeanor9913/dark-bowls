@@ -7,6 +7,7 @@ const settled: Settlement = {
   carried: 100,
   banked: 350,
   bonusPercent: 0,
+  bossMultiplier: 1,
   proteinPaid: true,
   reclaimed: 0,
   dropped: 0,
@@ -26,6 +27,7 @@ const base: Verdict = {
   proteinHit: true,
   flasksUsed: 0,
   souls: settled,
+  boss: null,
   level: { before: 2, after: 2 },
 };
 
@@ -41,6 +43,29 @@ describe('result banners', () => {
     expect(bannerFor(base).title).toBe('Bowl held');
     expect(bannerFor(overflow).title).toBe('Overflowed');
     expect(bannerFor({ ...base, outcome: 'under', calories: 1500 }).title).toBe('Bowl unfilled');
+  });
+
+  it('marks a boss felled, its threefold souls and its trophy', () => {
+    const text = bannerFor({
+      ...base,
+      souls: { ...settled, banked: 1050, bossMultiplier: 3 },
+      boss: {
+        name: 'The Long Table',
+        beaten: true,
+        trophy: { id: 'carving-fork', bossName: 'The Long Table', date: base.date },
+      },
+    });
+    expect(text.title).toBe('Boss felled');
+    expect(text.lines[0]).toBe('The Long Table is beaten.');
+    expect(text.soulLines[0]).toBe('1,050 souls banked, threefold for the boss.');
+    expect(text.soulLines).toContain('You take a trophy: Bent carving fork.');
+  });
+
+  it('lets a boss stand without blame', () => {
+    const text = bannerFor({ ...overflow, boss: { name: 'The Long Table', beaten: false, trophy: null } });
+    expect(text.title).toBe('Overflowed');
+    expect(text.lines.at(-1)).toBe('The Long Table still stands. It takes nothing more from you.');
+    expect(text.soulLines).toContain('Your banked souls are safe.');
   });
 
   it('says how far over the brim', () => {

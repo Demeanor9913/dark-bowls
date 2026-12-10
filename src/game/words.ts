@@ -1,6 +1,7 @@
 // What the result banner says. Terse, sombre, second person. Never shaming.
 
 import type { Verdict } from './rules';
+import { trophyById } from './trophies';
 
 const n = (v: number) => v.toLocaleString('en-GB');
 const souls = (v: number) => `${n(v)} ${v === 1 ? 'soul' : 'souls'}`;
@@ -23,6 +24,16 @@ export function levelLine(v: Verdict): string | null {
 
 export function bannerFor(v: Verdict): BannerText {
   const text = judged(v);
+  if (v.boss) {
+    if (v.boss.beaten) {
+      text.title = 'Boss felled';
+      text.lines.unshift(`${v.boss.name} is beaten.`);
+      const item = v.boss.trophy && trophyById(v.boss.trophy.id);
+      if (item) text.soulLines.push(`You take a trophy: ${item.name}.`);
+    } else {
+      text.lines.push(`${v.boss.name} still stands. It takes nothing more from you.`);
+    }
+  }
   const rose = levelLine(v);
   if (rose) text.soulLines.push(rose);
   return text;
@@ -37,7 +48,9 @@ function judged(v: Verdict): BannerText {
   switch (v.outcome) {
     case 'onTarget': {
       const soulLines = [
-        `${souls(s.banked)} banked${s.bonusPercent > 0 ? `, ${s.bonusPercent}% for the run` : ''}.`,
+        `${souls(s.banked)} banked${s.bonusPercent > 0 ? `, ${s.bonusPercent}% for the run` : ''}${
+          s.bossMultiplier > 1 ? ', threefold for the boss' : ''
+        }.`,
       ];
       if (s.reclaimed > 0) soulLines.push(`${souls(s.reclaimed)} reclaimed from the dark.`);
       soulLines.push(runLine(s.unbrokenDays));

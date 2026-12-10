@@ -34,13 +34,17 @@ export const config = {
    */
   flasks: { perWeek: 2, extraPercentOfTarget: 20 },
 
-  boss: { rewardMultiplier: 3 },
+  /**
+   * A boss day held on target pays the day's whole reward this many times
+   * over (reclaimed souls are not multiplied) and awards one trophy.
+   */
+  boss: { rewardMultiplier: 3, nameMaxLength: 40 },
 
   /**
    * Souls to reach the next level = levelCostBase × current level. Levels are
    * reached by banked souls, which are never spent, so a level is never lost.
    */
-  levelCostBase: 100,
+  levelCostBase: 500,
 
   hollowing: { min: 0, max: 5, perUnloggedDay: 1, perCheckIn: -1 },
 

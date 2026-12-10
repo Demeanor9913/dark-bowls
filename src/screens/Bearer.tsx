@@ -1,6 +1,7 @@
 import { Portrait } from '../components/Portrait';
-import type { Character, Stats } from '../data/types';
-import { GEAR, gearOwned, HOLLOWING_WORDS, levelProgress, TITLES, titleFor } from '../game/growth';
+import type { Character, Day, Stats } from '../data/types';
+import { ownedTrophies } from '../game/trophies';
+import { bossesBeaten, GEAR, gearOwned, HOLLOWING_WORDS, levelProgress, TITLES, titleFor } from '../game/growth';
 
 const n = (v: number) => v.toLocaleString('en-GB');
 
@@ -18,7 +19,9 @@ const STAT_NAMES: Record<keyof Stats, string> = {
   faith: 'Faith',
 };
 
-export function Bearer({ character }: { character: Character }) {
+export function Bearer({ character, days }: { character: Character; days: Day[] }) {
+  const trophies = ownedTrophies(character.inventory);
+  const beaten = bossesBeaten(days);
   const progress = levelProgress(character.bankedSouls);
   const title = titleFor(progress.level);
   const nextTitle = TITLES.find((t) => t.level > progress.level);
@@ -69,6 +72,10 @@ export function Bearer({ character }: { character: Character }) {
         ))}
       </dl>
 
+      <p className="bosses-beaten">
+        <span>Bosses beaten</span> {n(beaten)}
+      </p>
+
       <section className="group">
         <h2>Hollowing</h2>
         <div className="hollow-meter" aria-label={`Hollowing ${hollowing} of 5`}>
@@ -101,6 +108,27 @@ export function Bearer({ character }: { character: Character }) {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="group">
+        <h2>Trophies</h2>
+        {trophies.length === 0 ? (
+          <p className="hint">None yet. A trophy is taken from each boss you beat.</p>
+        ) : (
+          <>
+            <ul className="gear">
+              {trophies.map(({ trophy, won }) => (
+                <li key={trophy.id}>
+                  <span className="label">{trophy.name}</span>
+                  <span className="lore">Taken from {won.bossName}.</span>
+                </li>
+              ))}
+            </ul>
+            <a className="quiet-back" href="#/chronicle">
+              Read their lore in the Chronicle
+            </a>
+          </>
+        )}
       </section>
 
       <section className="group">

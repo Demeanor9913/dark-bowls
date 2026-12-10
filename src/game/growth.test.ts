@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Day, Outcome, Settings } from '../data/types';
 import {
+  bossesBeaten,
   gearOwned,
   grow,
   hollowingFrom,
@@ -32,29 +33,29 @@ const run = (outcomes: (Outcome | null)[], extra: Partial<Day> = {}) =>
   );
 
 describe('levels', () => {
-  it('cost 100 times the level to climb', () => {
-    expect([1, 2, 3, 4, 5].map(soulsForLevel)).toEqual([0, 100, 300, 600, 1000]);
+  it('cost 500 times the level to climb', () => {
+    expect([1, 2, 3, 4, 5].map(soulsForLevel)).toEqual([0, 500, 1500, 3000, 5000]);
   });
 
   it.each([
     [0, 1],
-    [99, 1],
-    [100, 2],
-    [299, 2],
-    [300, 3],
-    [1000, 5],
-    [4500, 10],
+    [499, 1],
+    [500, 2],
+    [1499, 2],
+    [1500, 3],
+    [5000, 5],
+    [22500, 10],
   ])('%i banked souls reach level %i', (souls, level) => {
     expect(levelFor(souls)).toBe(level);
   });
 
   it('show the way to the next', () => {
-    expect(levelProgress(350)).toEqual({ level: 3, into: 50, cost: 300 });
+    expect(levelProgress(1750)).toEqual({ level: 3, into: 250, cost: 1500 });
   });
 
   it('never fall, because banked souls never do', () => {
     let last = 1;
-    for (let souls = 0; souls < 20000; souls += 37) {
+    for (let souls = 0; souls < 100000; souls += 37) {
       const level = levelFor(souls);
       expect(level).toBeGreaterThanOrEqual(last);
       last = level;
@@ -127,10 +128,36 @@ describe('growing the character', () => {
     const after = grow(before, run(['onTarget', 'unlogged', 'unlogged'], { pledged: true, protein: 150 }));
     expect(after).toEqual({
       ...before,
-      level: 4,
+      level: 2,
       stats: { vigour: 1, strength: 1, endurance: 1, faith: 1 },
       hollowing: 2,
     });
+  });
+});
+
+describe('recalculating on the new scale', () => {
+  it('re-reads a level kept on the old scale from the banked souls', () => {
+    // 4,500 banked souls stood at level 10 when a level cost 100 times itself.
+    const old = { ...newCharacter(), bankedSouls: 4500, level: 10 };
+    const now = grow(old, []);
+    expect(now.level).toBe(4);
+    expect(now.bankedSouls).toBe(4500);
+  });
+});
+
+describe('bosses beaten', () => {
+  it('counts boss days held on target, and nothing else', () => {
+    const days = [
+      day('2026-12-01', { bossName: 'The Long Table', outcome: 'onTarget' }),
+      day('2026-12-02', { bossName: 'The Second Table', outcome: 'overflow' }),
+      day('2026-12-03', { bossName: 'The Third', outcome: 'under' }),
+      day('2026-12-04', { bossName: 'The Fourth', outcome: 'unlogged' }),
+      day('2026-12-05', { bossName: 'Still open', outcome: null }),
+      day('2026-12-06', { outcome: 'onTarget' }),
+      day('2026-12-07', { bossName: 'Midwinter', outcome: 'onTarget' }),
+    ];
+    expect(bossesBeaten(days)).toBe(2);
+    expect(bossesBeaten([])).toBe(0);
   });
 });
 

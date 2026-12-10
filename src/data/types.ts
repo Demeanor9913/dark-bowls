@@ -43,6 +43,15 @@ export interface Stats {
   faith: number;
 }
 
+/** A trophy taken from a beaten boss. The item itself is looked up by id in src/game/trophies.ts. */
+export interface TrophyWon {
+  id: string;
+  /** The boss it was taken from, as it was named on the day. */
+  bossName: string;
+  /** The boss day, YYYY-MM-DD. */
+  date: string;
+}
+
 /** Level, stats and hollowing are worked out from the days and banked souls; these are a stored copy. */
 export interface Character {
   bankedSouls: number;
@@ -53,7 +62,8 @@ export interface Character {
   hollowing: number;
   unbrokenDays: number;
   flasksLeft: number;
-  inventory: unknown[];
+  /** Trophies won from bosses, oldest first. */
+  inventory: TrophyWon[];
 }
 
 /** Everything the app stores. Also the payload of a backup file. */

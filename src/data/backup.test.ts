@@ -85,7 +85,7 @@ describe('backup files', () => {
   });
 
   it('writes the current schema', () => {
-    expect(buildBackup(data, now).schemaVersion).toBe(2);
+    expect(buildBackup(data, now).schemaVersion).toBe(3);
   });
 
   it('reads a backup made before flasks could stack', () => {
@@ -105,6 +105,25 @@ describe('backup files', () => {
     ]);
   });
 
+  it('reads a step 4 backup, kept before trophies, as it is', () => {
+    const kept: AppData = { ...data, character: { ...newCharacter(), bankedSouls: 4500, level: 10 } };
+    const v2 = { ...buildBackup(kept, now), schemaVersion: 2 };
+    const parsed = parseBackup(JSON.stringify(v2));
+    expect(parsed.ok && parsed.data).toEqual(kept);
+    expect(parsed.ok && parsed.data.character?.inventory).toEqual([]);
+  });
+
+  it('carries boss days and trophies through a backup', () => {
+    const won = { id: 'carving-fork', bossName: 'The Long Table', date: '2026-11-30' };
+    const withBoss: AppData = {
+      ...data,
+      days: [{ ...day, bossName: 'The Long Table', soulsEarned: 1050 }],
+      character: { ...newCharacter(), bankedSouls: 1050, inventory: [won] },
+    };
+    const parsed = parseBackup(JSON.stringify(buildBackup(withBoss, now)));
+    expect(parsed).toEqual({ ok: true, data: withBoss, exportedAt: now.toISOString() });
+  });
+
   it('accepts an empty app', () => {
     const empty: AppData = { settings: null, days: [], character: null };
     const parsed = parseBackup(JSON.stringify(buildBackup(empty, now)));
@@ -114,11 +133,15 @@ describe('backup files', () => {
   it.each([
     ['not JSON', 'the bowl is dry'],
     ['another app', JSON.stringify({ app: 'other', schemaVersion: 1, days: [] })],
-    ['a future schema', JSON.stringify({ ...buildBackup(data, now), schemaVersion: 3 })],
+    ['a future schema', JSON.stringify({ ...buildBackup(data, now), schemaVersion: 4 })],
     ['three flasks in a day', JSON.stringify({ ...buildBackup(data, now), days: [{ ...day, flasksUsed: 3 }] })],
     ['bad settings', JSON.stringify({ ...buildBackup(data, now), settings: { calorieTarget: -5 } })],
     ['a bad day', JSON.stringify({ ...buildBackup(data, now), days: [{ ...day, date: 'today' }] })],
     ['a repeated day', JSON.stringify({ ...buildBackup(data, now), days: [day, day] })],
+    [
+      'a damaged trophy',
+      JSON.stringify({ ...buildBackup(data, now), character: { ...newCharacter(), inventory: [{ id: 7 }] } }),
+    ],
     ['a bad character', JSON.stringify({ ...buildBackup(data, now), character: { level: 3 } })],
   ])('rejects %s', (_name, text) => {
     expect(parseBackup(text).ok).toBe(false);
