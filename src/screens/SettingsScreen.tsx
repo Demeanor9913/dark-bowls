@@ -4,6 +4,8 @@ import { loadAll, replaceAll, requestPersistence, saveSettings } from '../data/d
 import { validateSettings, type SettingsErrors, type SettingsField } from '../data/settings';
 import type { AppData, Settings } from '../data/types';
 import { config } from '../game/config';
+import { sound } from '../sound/engine';
+import type { SoundPrefs } from '../sound/prefs';
 
 interface Props {
   settings: Settings | null;
@@ -35,6 +37,13 @@ export function SettingsScreen({ settings, onChanged }: Props) {
   const [backupNote, setBackupNote] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [sounds, setSounds] = useState<SoundPrefs>(() => sound.getPrefs());
+
+  const toggleSound = (key: keyof SoundPrefs) => (on: boolean) => {
+    const next = { ...sounds, [key]: on };
+    setSounds(next);
+    sound.setPrefs(next);
+  };
 
   const set = (field: SettingsField) => (e: { target: { value: string } }) => {
     setForm((f) => ({ ...f, [field]: e.target.value }));
@@ -212,13 +221,35 @@ export function SettingsScreen({ settings, onChanged }: Props) {
           </div>
         </section>
 
-        <button className="button primary" type="submit">
-          Keep these
-        </button>
+        <div className="dock">
+          <button className="button primary" type="submit">
+            Keep these
+          </button>
+        </div>
         <p className="note" role="status">
           {saveNote}
         </p>
       </form>
+
+      <section className="group">
+        <h2>Sound</h2>
+        <p className="hint">
+          Made by the app itself, softly. Both stay silent until you wake them, and the phone’s
+          silent switch hushes them.
+        </p>
+        <Switch
+          label="Stings"
+          detail="At the pledge, the closed kitchen, each verdict, a felled boss, a level, and a temptation held."
+          on={sounds.stings}
+          onChange={toggleSound('stings')}
+        />
+        <Switch
+          label="Drone"
+          detail="A low hum while the app is open, closer in the cell. It stops when you leave."
+          on={sounds.drone}
+          onChange={toggleSound('drone')}
+        />
+      </section>
 
       <section className="group">
         <h2>Backup</h2>
@@ -263,5 +294,18 @@ export function SettingsScreen({ settings, onChanged }: Props) {
         </p>
       </section>
     </div>
+  );
+}
+
+function Switch({ label, detail, on, onChange }: { label: string; detail: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden="true" />
+      <span className="switch-text">
+        <span>{label}</span>
+        <span className="hint">{detail}</span>
+      </span>
+    </label>
   );
 }
