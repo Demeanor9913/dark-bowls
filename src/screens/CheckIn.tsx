@@ -112,9 +112,11 @@ export function CheckIn({ settings, state, clock, date, onJudged }: Props) {
       <p className="error" role="alert">
         {error}
       </p>
-      <button className="button primary" type="submit" disabled={busy}>
-        Rest
-      </button>
+      <div className="dock">
+        <button className="button primary" type="submit" disabled={busy}>
+          Rest
+        </button>
+      </div>
       <a className="quiet-back" href="#/">
         Not yet
       </a>

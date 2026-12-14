@@ -118,6 +118,14 @@ export function Chronicle({ settings, state, clock }: Props) {
 
       {picked ? (
         <DayDetails date={picked} day={pickedDay} trophies={trophies} future={picked > clock.date} />
+      ) : state.days.length === 0 ? (
+        <div className="empty">
+          <p>Nothing is written here yet.</p>
+          <p className="hint">
+            Kindle the hearth and bring the day to the fire. Each day you keep is set down in this
+            book, held or not.
+          </p>
+        </div>
       ) : (
         <p className="hint day-prompt">Touch a day to read it.</p>
       )}
@@ -128,33 +136,39 @@ export function Chronicle({ settings, state, clock }: Props) {
           {n(beaten)} {beaten === 1 ? 'boss' : 'bosses'} beaten. {n(trophies.length)} of {n(TROPHIES.length)}{' '}
           trophies taken.
         </p>
-        {trophies.length === 0 && (
-          <p className="hint">
-            The shelf is bare. Mark a hard day as a boss when you kindle the hearth, and hold the bowl.
-          </p>
+        {trophies.length === 0 ? (
+          <div className="empty">
+            <TrophyMark />
+            <p>The shelf is bare.</p>
+            <p className="hint">
+              When a hard day is coming, name it as a boss as you kindle the hearth. Hold the bowl that
+              day, and a trophy is set here with its lore.
+            </p>
+          </div>
+        ) : (
+          <ul className="shelf">
+            {[...trophies].reverse().map(({ trophy, won }) => (
+              <li key={trophy.id}>
+                <TrophyMark />
+                <div>
+                  <span className="label">{trophy.name}</span>
+                  <span className="lore">{trophy.lore}</span>
+                  <button
+                    type="button"
+                    className="link won-from"
+                    onClick={() => {
+                      setMonth(monthOf(won.date));
+                      setPicked(won.date);
+                      window.scrollTo({ top: 0 });
+                    }}
+                  >
+                    Taken from {won.bossName}, {fullDate(won.date)}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
-        <ul className="shelf">
-          {[...trophies].reverse().map(({ trophy, won }) => (
-            <li key={trophy.id}>
-              <TrophyMark />
-              <div>
-                <span className="label">{trophy.name}</span>
-                <span className="lore">{trophy.lore}</span>
-                <button
-                  type="button"
-                  className="link won-from"
-                  onClick={() => {
-                    setMonth(monthOf(won.date));
-                    setPicked(won.date);
-                    window.scrollTo({ top: 0 });
-                  }}
-                >
-                  Taken from {won.bossName}, {fullDate(won.date)}
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
       </section>
     </div>
   );

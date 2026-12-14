@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bowl } from '../components/Bowl';
 import type { Character, Day, Settings } from '../data/types';
 import { config } from '../game/config';
+import { sound } from '../sound/engine';
 import { daysBetween, longDate, type Clock, type DateKey } from '../game/dates';
 import {
   actions,
@@ -75,21 +76,26 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
   const flasks = flasksLeftNow(state, settings, clock);
   const [primary, ...rest] = actions(state, settings, clock);
 
-  async function keep(step: Step, done: string) {
+  async function keep(step: Step, done: string): Promise<boolean> {
     if (!step.ok) {
       setNote(step.reason);
-      return;
+      return false;
     }
     try {
       await onKeep(step.day, step.character);
       setNote(done);
+      return true;
     } catch {
       setNote('It could not be kept. Try again.');
+      return false;
     }
   }
 
-  const onCloseKitchen = () =>
-    keep(closeKitchen(state, measure, clock), 'The kitchen is sealed. Nothing more tonight.');
+  async function onCloseKitchen() {
+    if (await keep(closeKitchen(state, measure, clock), 'The kitchen is sealed. Nothing more tonight.')) {
+      sound.play('kitchen');
+    }
+  }
 
   async function onRaiseFlask() {
     setConfirmFlask(false);
@@ -232,7 +238,7 @@ export function Hearth({ settings, state, clock, lapsed, onKeep }: Props) {
         </p>
       )}
 
-      {primaryButton(primary)}
+      <div className="dock">{primaryButton(primary)}</div>
 
       {confirmFlask && (
         <div className="confirm calm" role="alertdialog" aria-label="Raise a flask">

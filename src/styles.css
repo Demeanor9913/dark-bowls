@@ -8,8 +8,44 @@
   --ember: #b4532a;
   --gold: #a88a4a;
 
+  /* Tints of the two warm colours, for fills and soft borders. */
+  --gold-faint: var(--gold-faint);
+  --gold-soft: var(--gold-soft);
+  --ember-faint: var(--ember-faint);
+  --ember-soft: var(--ember-soft);
+  /* A shade under the surface, behind the portraits. */
+  --well: #0f0d0b;
+
   --serif: 'EB Garamond Variable', 'EB Garamond', Georgia, 'Times New Roman', serif;
-  --fade: 700ms ease;
+
+  /* Type: one scale for every screen. */
+  --text-tiny: 0.75rem; /* tab names, weekday initials */
+  --text-caps: 0.8125rem; /* small capitals: labels, headings, stat names */
+  --text-small: 1rem; /* buttons, units, errors */
+  --text-hint: 1.0625rem; /* hints, notes, quiet links */
+  --text-title: 1.125rem; /* screen titles, the main button */
+  --text-body: 1.1875rem;
+  --text-lead: 1.25rem; /* ledes, his speech, names in gold, typed numbers */
+  --text-figure: 1.5rem; /* numbers in a stat grid */
+  --text-figure-l: 1.75rem; /* the day's measure */
+  --caps-tight: 0.16em;
+  --caps: 0.2em;
+  --caps-wide: 0.32em;
+
+  /* Space */
+  --space-xs: 0.375rem;
+  --space-s: 0.75rem;
+  --space-m: 1rem;
+  --space-l: 1.5rem;
+  --space-xl: 2rem;
+
+  /* At least 44 points, for anything a thumb must hit. */
+  --tap: 2.75rem;
+  --tabs-h: 3.25rem;
+  --radius: 2px;
+
+  --fade: 800ms ease;
+  --fade-out: 320ms ease-in;
 
   color-scheme: dark;
 }
@@ -29,7 +65,7 @@ body {
   background: var(--bg);
   color: var(--bone);
   font-family: var(--serif);
-  font-size: 1.1875rem;
+  font-size: var(--text-body);
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
@@ -45,15 +81,54 @@ body {
 
 .screen {
   flex: 1;
-  padding: calc(env(safe-area-inset-top) + 2rem) calc(env(safe-area-inset-right) + 1.5rem) 2rem
-    calc(env(safe-area-inset-left) + 1.5rem);
+  padding: calc(env(safe-area-inset-top) + var(--space-xl)) calc(env(safe-area-inset-right) + var(--space-l))
+    var(--space-xl) calc(env(safe-area-inset-left) + var(--space-l));
   animation: rise var(--fade) both;
+}
+
+/* Screens fade out before the next fades in (see App.tsx). */
+.screen.leaving {
+  animation: fall var(--fade-out) forwards;
+  pointer-events: none;
+}
+
+/* With no tab bar (the cell), the bottom of the screen clears the home bar. */
+.no-tabs .screen {
+  padding-bottom: calc(env(safe-area-inset-bottom) + var(--space-l));
 }
 
 @keyframes rise {
   from {
     opacity: 0;
   }
+}
+
+@keyframes fall {
+  to {
+    opacity: 0;
+  }
+}
+
+/*
+ * The dock holds a screen's main button. It sits in its place in the page,
+ * but never scrolls below the tab bar (or the home bar, where there are no
+ * tabs): what lies under it fades into the dark.
+ */
+.dock {
+  position: sticky;
+  bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom));
+  z-index: 2;
+  margin-top: calc(-1 * var(--space-l));
+  padding: var(--space-l) 0 var(--space-s);
+  background: linear-gradient(to bottom, rgba(11, 10, 9, 0), var(--bg) var(--space-l));
+}
+
+.no-tabs .dock {
+  bottom: env(safe-area-inset-bottom);
+}
+
+.dock > .button {
+  margin: 0;
 }
 
 .stack {
@@ -66,9 +141,9 @@ body {
 
 .title {
   margin: 0;
-  font-size: 1.125rem;
+  font-size: var(--text-title);
   font-weight: 500;
-  letter-spacing: 0.32em;
+  letter-spacing: var(--caps-wide);
   text-transform: uppercase;
   text-align: center;
   color: var(--gold);
@@ -76,9 +151,9 @@ body {
 
 h2 {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-caps);
   font-weight: 500;
-  letter-spacing: 0.22em;
+  letter-spacing: var(--caps);
   text-transform: uppercase;
   color: var(--ash);
 }
@@ -89,14 +164,14 @@ p {
 
 .lede {
   text-align: center;
-  font-size: 1.3125rem;
+  font-size: var(--text-lead);
   color: var(--bone);
 }
 
 .hint,
 .note {
   color: var(--ash);
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
 }
 
 .note {
@@ -117,9 +192,6 @@ p {
   gap: 1.25rem;
 }
 
-.hearth .hint {
-  text-align: center;
-}
 
 .bowl {
   width: min(42%, 10rem);
@@ -149,37 +221,40 @@ p {
 }
 
 .measure dt {
-  font-size: 0.8125rem;
-  letter-spacing: 0.18em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   color: var(--ash);
 }
 
 .measure dd {
   margin: 0.15rem 0 0;
-  font-size: 1.5rem;
+  font-size: var(--text-figure);
   font-variant-numeric: lining-nums;
 }
 
 .measure small {
-  font-size: 1rem;
+  font-size: var(--text-small);
   color: var(--ash);
 }
 
 /* Buttons */
 
 .button {
-  display: block;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
   min-height: 3.25rem;
   padding: 0.75rem 1rem;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--bone);
   font: inherit;
-  font-size: 1rem;
-  letter-spacing: 0.2em;
+  font-size: var(--text-small);
+  line-height: 1.25;
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   text-align: center;
   text-decoration: none;
@@ -199,7 +274,7 @@ p {
   min-height: 4rem;
   border-color: var(--gold);
   color: var(--gold);
-  font-size: 1.125rem;
+  font-size: var(--text-title);
 }
 
 .button.danger {
@@ -267,11 +342,11 @@ select {
   height: 3.25rem;
   padding: 0 0.875rem;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--bone);
   font: inherit;
-  font-size: 1.3125rem;
+  font-size: var(--text-lead);
   font-variant-numeric: lining-nums;
   appearance: none;
   -webkit-appearance: none;
@@ -294,7 +369,7 @@ input[aria-invalid='true'] {
 
 .error {
   color: var(--ember);
-  font-size: 1rem;
+  font-size: var(--text-small);
 }
 
 .confirm {
@@ -303,7 +378,7 @@ input[aria-invalid='true'] {
   gap: 0.875rem;
   padding: 1rem;
   border: 1px solid var(--ember);
-  border-radius: 2px;
+  border-radius: var(--radius);
   animation: rise var(--fade) both;
 }
 
@@ -312,6 +387,7 @@ input[aria-invalid='true'] {
 .tabs {
   position: sticky;
   bottom: 0;
+  z-index: 3;
   display: flex;
   padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid var(--line);
@@ -319,11 +395,15 @@ input[aria-invalid='true'] {
 }
 
 .tabs a {
+  display: flex;
   flex: 1;
-  padding: 1rem 0;
+  align-items: center;
+  justify-content: center;
+  height: var(--tabs-h);
+  padding: 0;
   color: var(--ash-dim);
-  font-size: 0.8125rem;
-  letter-spacing: 0.24em;
+  font-size: var(--text-tiny);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   text-align: center;
   text-decoration: none;
@@ -364,7 +444,8 @@ input[aria-invalid='true'] {
 .quiet-links {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  align-items: center;
+  gap: 0;
   margin: -0.75rem 0 0;
   padding: 0;
   list-style: none;
@@ -374,7 +455,7 @@ input[aria-invalid='true'] {
 .quiet-links a,
 .quiet-back {
   color: var(--ash);
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-underline-offset: 0.25em;
@@ -382,7 +463,24 @@ input[aria-invalid='true'] {
 
 .quiet-back {
   align-self: center;
-  padding: 0.5rem 1rem;
+}
+
+/* Quiet links and text buttons still get a full thumb's worth of target. */
+.quiet-links a,
+.quiet-links .link,
+.quiet-back,
+.quiet-tell,
+.won-from {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding-inline: var(--space-s);
+}
+
+.won-from {
+  justify-content: flex-start;
+  padding-inline: 0;
 }
 
 .error:empty {
@@ -404,7 +502,7 @@ input[aria-invalid='true'] {
   padding: calc(env(safe-area-inset-top) + 2rem) calc(env(safe-area-inset-right) + 1.5rem)
     calc(env(safe-area-inset-bottom) + 2rem) calc(env(safe-area-inset-left) + 1.5rem);
   border: 0;
-  background: radial-gradient(ellipse at 50% 45%, #171512, #050504 70%);
+  background: radial-gradient(ellipse at 50% 45%, var(--surface), #050504 70%);
   color: var(--bone);
   font: inherit;
   text-align: center;
@@ -422,6 +520,16 @@ input[aria-invalid='true'] {
   outline: none;
 }
 
+.banner.leaving {
+  animation: fall 900ms ease forwards;
+  pointer-events: none;
+}
+
+.banner-boss .banner-title {
+  color: var(--gold);
+  text-shadow: 0 0 2rem rgba(168, 138, 74, 0.45);
+}
+
 .banner-rule {
   display: block;
   width: min(80%, 22rem);
@@ -433,7 +541,7 @@ input[aria-invalid='true'] {
   font-size: clamp(1.75rem, 8vw, 3.25rem);
   font-weight: 500;
   line-height: 1.1;
-  letter-spacing: 0.16em;
+  letter-spacing: var(--caps-tight);
   /* Letter-spacing trails the last letter; pull it back so the word centres. */
   margin-right: -0.16em;
   text-transform: uppercase;
@@ -468,7 +576,7 @@ input[aria-invalid='true'] {
   max-width: 22rem;
   margin-top: 0.75rem;
   color: var(--ash);
-  font-size: 1.125rem;
+  font-size: var(--text-title);
   font-style: italic;
   animation: banner-in 2.4s 1.4s ease both;
 }
@@ -477,8 +585,8 @@ input[aria-invalid='true'] {
   position: absolute;
   bottom: calc(env(safe-area-inset-bottom) + 2rem);
   color: var(--ash-dim);
-  font-size: 0.8125rem;
-  letter-spacing: 0.24em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps);
   text-transform: uppercase;
   animation: banner-in 2s 3s ease both;
 }
@@ -491,17 +599,17 @@ input[aria-invalid='true'] {
   align-items: center;
   gap: 0;
   margin-top: -0.5rem;
-  font-size: 1.75rem;
+  font-size: var(--text-figure-l);
   font-variant-numeric: lining-nums;
 }
 
 .measure-line small {
-  font-size: 1rem;
+  font-size: var(--text-small);
   color: var(--ash);
 }
 
 .measure-band {
-  font-size: 1rem;
+  font-size: var(--text-small);
   color: var(--ash);
   letter-spacing: 0.04em;
 }
@@ -548,7 +656,7 @@ input[aria-invalid='true'] {
   text-align: center;
   color: var(--ember);
   font-style: italic;
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
 }
 
 .link {
@@ -561,57 +669,18 @@ input[aria-invalid='true'] {
 
 .quiet-links .link {
   color: var(--ash);
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-underline-offset: 0.25em;
 }
 
-.toggle {
-  display: flex;
-  gap: 0.875rem;
-  align-items: flex-start;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  cursor: pointer;
-  transition: border-color var(--fade);
-}
 
-.toggle:has(input:checked) {
-  border-color: var(--gold);
-}
 
-.toggle.spent {
-  cursor: default;
-  opacity: 0.6;
-}
 
-.toggle input {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0.1rem 0 0;
-  padding: 0;
-  border: 1px solid var(--ash);
-  border-radius: 50%;
-  background: var(--surface);
-}
 
-.toggle input:checked {
-  border-color: var(--gold);
-  background: radial-gradient(circle, var(--gold) 0 40%, var(--surface) 45%);
-}
 
-.toggle-text {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
 
-.toggle-text .hint {
-  font-size: 1rem;
-}
 
 .banner-souls {
   display: flex;
@@ -619,7 +688,7 @@ input[aria-invalid='true'] {
   gap: 0.25rem;
   max-width: 22rem;
   color: var(--bone);
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
   animation: banner-in 2.4s 2.2s ease both;
 }
 
@@ -649,7 +718,7 @@ input[aria-invalid='true'] {
   margin: 0;
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
 }
 
 .flask-choice legend {
@@ -660,9 +729,6 @@ input[aria-invalid='true'] {
   opacity: 0.6;
 }
 
-.flask-choice .hint {
-  font-size: 1rem;
-}
 
 .choices {
   display: grid;
@@ -687,14 +753,17 @@ input[aria-invalid='true'] {
 }
 
 .choice span {
-  display: block;
-  padding: 0.7rem 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--tap);
+  padding: 0;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--ash);
-  font-size: 0.9375rem;
-  letter-spacing: 0.18em;
+  font-size: var(--text-small);
+  letter-spacing: var(--caps);
   text-transform: uppercase;
   text-align: center;
   transition:
@@ -720,14 +789,17 @@ input[aria-invalid='true'] {
 /* The way into the cell, always on the Hearth */
 
 .tempted {
+  display: inline-flex;
+  align-items: center;
   align-self: center;
+  min-height: var(--tap);
   margin-top: -0.5rem;
-  padding: 0.55rem 1.1rem;
-  border: 1px solid rgba(180, 83, 42, 0.45);
-  border-radius: 2px;
+  padding: 0 1.1rem;
+  border: 1px solid var(--ember-soft);
+  border-radius: var(--radius);
   color: var(--ember);
-  font-size: 0.8125rem;
-  letter-spacing: 0.24em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps);
   text-transform: uppercase;
   text-decoration: none;
   transition: border-color var(--fade);
@@ -753,8 +825,8 @@ input[aria-invalid='true'] {
   aspect-ratio: 4 / 5;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 2px;
-  background: #0d0b0a;
+  border-radius: var(--radius);
+  background: var(--well);
   box-shadow: inset 0 0 0 1px rgba(168, 138, 74, 0.12);
 }
 
@@ -811,7 +883,7 @@ input[aria-invalid='true'] {
 
 .bearer-title {
   color: var(--gold);
-  font-size: 1.1875rem;
+  font-size: var(--text-body);
   letter-spacing: 0.06em;
 }
 
@@ -835,8 +907,8 @@ input[aria-invalid='true'] {
 }
 
 .level-number small {
-  font-size: 0.8125rem;
-  letter-spacing: 0.24em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps);
   text-transform: uppercase;
   color: var(--ash);
   vertical-align: middle;
@@ -866,22 +938,22 @@ input[aria-invalid='true'] {
 }
 
 .stats dt {
-  font-size: 0.8125rem;
-  letter-spacing: 0.18em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   color: var(--ash);
 }
 
 .stats dd {
   margin: 0.15rem 0 0;
-  font-size: 1.75rem;
+  font-size: var(--text-figure-l);
   line-height: 1.1;
   font-variant-numeric: lining-nums;
 }
 
 .stats dd.grows {
   margin-top: 0.1rem;
-  font-size: 0.9375rem;
+  font-size: var(--text-small);
   font-style: italic;
   color: var(--ash-dim);
 }
@@ -921,14 +993,14 @@ input[aria-invalid='true'] {
 .gear .lore {
   color: var(--ash);
   font-style: italic;
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
 }
 
 .gear li.locked .label {
   color: var(--ash-dim);
-  letter-spacing: 0.18em;
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
-  font-size: 0.875rem;
+  font-size: var(--text-caps);
 }
 
 .gear li.locked .lore {
@@ -951,10 +1023,12 @@ input[aria-invalid='true'] {
 
 .ealdred {
   display: block;
-  width: 100%;
+  /* Never so tall that the ways out fall far below. */
+  width: min(100%, 44svh * 640 / 520);
+  margin-inline: auto;
   border: 1px solid var(--line);
-  border-radius: 2px;
-  background: #12100e;
+  border-radius: var(--radius);
+  background: var(--well);
 }
 
 .ealdred-image {
@@ -1089,7 +1163,7 @@ input[aria-invalid='true'] {
   padding: 0.25rem 0.25rem 0 1rem;
   border-left: 2px solid var(--ember);
   color: var(--bone);
-  font-size: 1.25rem;
+  font-size: var(--text-lead);
   font-style: italic;
   line-height: 1.4;
   animation: rise 900ms ease both;
@@ -1098,13 +1172,13 @@ input[aria-invalid='true'] {
 .vigil {
   text-align: center;
   color: var(--gold);
-  letter-spacing: 0.22em;
+  letter-spacing: var(--caps);
   text-transform: uppercase;
-  font-size: 1rem;
+  font-size: var(--text-small);
   font-variant-numeric: tabular-nums lining-nums;
   padding: 0.85rem 0;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
 }
 
 .tell {
@@ -1116,7 +1190,7 @@ input[aria-invalid='true'] {
 .quiet-tell {
   align-self: center;
   color: var(--ash);
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-underline-offset: 0.25em;
@@ -1125,13 +1199,12 @@ input[aria-invalid='true'] {
 .ways-out {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--line);
+  gap: var(--space-s);
+  margin-top: calc(-1 * var(--space-s));
 }
 
 .button.quiet {
-  min-height: 2.75rem;
+  min-height: var(--tap);
   border-color: transparent;
   background: none;
   color: var(--ash);
@@ -1139,7 +1212,7 @@ input[aria-invalid='true'] {
 
 .cell-hint {
   text-align: center;
-  font-size: 1rem;
+  font-size: var(--text-small);
 }
 
 /* Boss days */
@@ -1151,7 +1224,7 @@ input[aria-invalid='true'] {
   margin: 0;
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
   transition: border-color var(--fade);
 }
 
@@ -1163,15 +1236,12 @@ input[aria-invalid='true'] {
   padding: 0 0.35rem;
 }
 
-.boss-choice .hint {
-  font-size: 1rem;
-}
 
 .switch {
   display: flex;
   align-items: center;
   gap: 0.875rem;
-  min-height: 2.75rem;
+  min-height: var(--tap);
   cursor: pointer;
 }
 
@@ -1226,7 +1296,7 @@ input[aria-invalid='true'] {
 }
 
 input[type='text'] {
-  font-size: 1.1875rem;
+  font-size: var(--text-body);
 }
 
 input::placeholder {
@@ -1241,14 +1311,14 @@ input::placeholder {
   gap: 0.1rem;
   text-align: center;
   color: var(--gold);
-  font-size: 1.25rem;
+  font-size: var(--text-lead);
   overflow-wrap: anywhere;
 }
 
 .boss-line span {
   color: var(--ash);
-  font-size: 0.8125rem;
-  letter-spacing: 0.22em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps);
   text-transform: uppercase;
 }
 
@@ -1267,23 +1337,19 @@ input::placeholder {
 .bosses-beaten {
   margin-top: -0.5rem;
   text-align: center;
-  font-size: 1.5rem;
+  font-size: var(--text-figure);
   font-variant-numeric: lining-nums;
 }
 
 .bosses-beaten span {
   margin-right: 0.5rem;
-  font-size: 0.8125rem;
-  letter-spacing: 0.18em;
+  font-size: var(--text-caps);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   color: var(--ash);
   vertical-align: middle;
 }
 
-.tabs a {
-  letter-spacing: 0.16em;
-  font-size: 0.75rem;
-}
 
 /* Chronicle */
 
@@ -1299,10 +1365,10 @@ input::placeholder {
 }
 
 .month-step {
-  width: 2.75rem;
-  height: 2.75rem;
+  width: var(--tap);
+  height: var(--tap);
   color: var(--gold);
-  font-size: 1.75rem;
+  font-size: var(--text-figure-l);
   line-height: 1;
 }
 
@@ -1314,20 +1380,22 @@ input::placeholder {
 .calendar {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.25rem;
+  /* Reach into the margins so each day is at least 44 points across. */
+  margin-inline: calc(-1 * var(--space-s));
 }
 
 .week {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  gap: 0.35rem;
+  gap: 0.25rem;
 }
 
 .week.names span {
   text-align: center;
   color: var(--ash-dim);
-  font-size: 0.75rem;
-  letter-spacing: 0.14em;
+  font-size: var(--text-tiny);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
 }
 
@@ -1337,11 +1405,11 @@ input::placeholder {
   min-width: 0;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 2px;
+  border-radius: var(--radius);
   background: none;
   color: var(--ash-dim);
   font: inherit;
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
   font-variant-numeric: lining-nums;
   cursor: pointer;
   transition: border-color 300ms ease;
@@ -1353,14 +1421,14 @@ input::placeholder {
 }
 
 .cal-day.mark-onTarget {
-  border-color: rgba(168, 138, 74, 0.55);
-  background: rgba(168, 138, 74, 0.16);
+  border-color: var(--gold-soft);
+  background: var(--gold-faint);
   color: var(--gold);
 }
 
 .cal-day.mark-overflow {
-  border-color: rgba(180, 83, 42, 0.5);
-  background: rgba(180, 83, 42, 0.14);
+  border-color: var(--ember-soft);
+  background: var(--ember-faint);
   color: var(--ember);
 }
 
@@ -1413,7 +1481,7 @@ input::placeholder {
   padding: 0;
   list-style: none;
   color: var(--ash);
-  font-size: 0.875rem;
+  font-size: var(--text-caps);
 }
 
 .legend li {
@@ -1434,12 +1502,12 @@ input::placeholder {
 }
 
 .legend .mark-onTarget::before {
-  border-color: rgba(168, 138, 74, 0.55);
+  border-color: var(--gold-soft);
   background: rgba(168, 138, 74, 0.3);
 }
 
 .legend .mark-overflow::before {
-  border-color: rgba(180, 83, 42, 0.5);
+  border-color: var(--ember-soft);
   background: rgba(180, 83, 42, 0.3);
 }
 
@@ -1471,7 +1539,7 @@ input::placeholder {
   gap: 0.75rem;
   padding: 1rem;
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: var(--radius);
   animation: rise var(--fade) both;
 }
 
@@ -1481,7 +1549,7 @@ input::placeholder {
 
 .day-outcome {
   text-align: center;
-  font-size: 1.25rem;
+  font-size: var(--text-lead);
   font-style: italic;
 }
 
@@ -1499,10 +1567,6 @@ input::placeholder {
   color: var(--ash);
 }
 
-.day-details .hint {
-  text-align: center;
-  font-size: 1rem;
-}
 
 .day-facts {
   display: grid;
@@ -1515,22 +1579,22 @@ input::placeholder {
 }
 
 .day-facts dt {
-  font-size: 0.75rem;
-  letter-spacing: 0.16em;
+  font-size: var(--text-tiny);
+  letter-spacing: var(--caps-tight);
   text-transform: uppercase;
   color: var(--ash);
 }
 
 .day-facts dd {
   margin: 0.1rem 0 0;
-  font-size: 1.375rem;
+  font-size: var(--text-figure);
   line-height: 1.15;
   font-variant-numeric: lining-nums;
 }
 
 .day-facts small {
   display: block;
-  font-size: 0.875rem;
+  font-size: var(--text-caps);
   color: var(--ash);
 }
 
@@ -1557,19 +1621,19 @@ input::placeholder {
 
 .shelf .label {
   color: var(--gold);
-  font-size: 1.25rem;
+  font-size: var(--text-lead);
 }
 
 .shelf .lore {
   color: var(--bone);
   font-style: italic;
-  font-size: 1.0625rem;
+  font-size: var(--text-hint);
 }
 
 .won-from {
   align-self: flex-start;
   color: var(--ash);
-  font-size: 0.9375rem;
+  font-size: var(--text-small);
   text-align: left;
   text-decoration: underline;
   text-decoration-color: var(--line);
@@ -1591,4 +1655,107 @@ input::placeholder {
 
 .trophy-mark path + path {
   fill: rgba(168, 138, 74, 0.35);
+}
+
+/* Sound toggles */
+
+.switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding-block: var(--space-xs);
+}
+
+/* Empty states */
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-l) var(--space-m);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.empty > p:first-of-type {
+  color: var(--bone);
+  font-style: italic;
+  font-size: var(--text-lead);
+}
+
+.empty .trophy-mark {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: var(--space-xs);
+  opacity: 0.45;
+}
+
+/* The Home Screen note, in a Safari tab */
+
+.install-note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  margin: calc(env(safe-area-inset-top) + var(--space-m)) calc(env(safe-area-inset-right) + var(--space-l)) 0
+    calc(env(safe-area-inset-left) + var(--space-l));
+  padding: var(--space-m);
+  border: 1px solid var(--gold-soft);
+  border-radius: var(--radius);
+  background: var(--surface);
+  animation: rise var(--fade) both;
+}
+
+.install-note.leaving {
+  animation: fall 500ms ease forwards;
+}
+
+/* The note takes the top inset, so the screen under it need not. */
+.install-note + .screen {
+  padding-top: var(--space-l);
+}
+
+.install-note p {
+  font-size: var(--text-hint);
+}
+
+.install-note b {
+  font-weight: 500;
+  color: var(--gold);
+}
+
+.install-note .label {
+  display: block;
+  color: var(--gold);
+  letter-spacing: 0.02em;
+}
+
+.share-mark {
+  width: 0.9em;
+  height: 1.1em;
+  vertical-align: -0.15em;
+}
+
+.share-mark path {
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Short screens (an iPhone SE, or Safari with its bars): a smaller bowl. */
+@media (max-height: 700px) {
+  .bowl {
+    width: min(30%, 7rem);
+  }
+
+  .hearth {
+    gap: var(--space-m);
+  }
+
+  .screen {
+    padding-top: calc(env(safe-area-inset-top) + var(--space-l));
+  }
 }

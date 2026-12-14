@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Banner } from './components/Banner';
+import { InstallNote } from './components/InstallNote';
 import { loadCharacter, loadDays, loadSettings, requestPersistence, saveProgress } from './data/db';
 import type { Character, Day, Settings } from './data/types';
 import { clockFrom, type Clock, type DateKey } from './game/dates';
@@ -13,6 +14,8 @@ import { Chronicle } from './screens/Chronicle';
 import { Hearth } from './screens/Hearth';
 import { Pledge } from './screens/Pledge';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { sound } from './sound/engine';
+import { FADE_OUT_MS, reducedMotion } from './ui/motion';
 
 type Route =
   | { name: 'hearth' }
@@ -55,15 +58,38 @@ export function App() {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [clock, setClock] = useState<Clock>(() => clockFrom(new Date()));
   const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [leaving, setLeaving] = useState(false);
+  const fadeTimer = useRef<number | undefined>(undefined);
+  const shown = useRef(routeKey(route));
+  shown.current = routeKey(route);
 
+  // Screens fade out slowly before the next fades in, unless the phone asks for less motion.
   useEffect(() => {
-    const onHash = () => {
+    const show = () => {
       setRoute(routeFromHash());
+      setLeaving(false);
       window.scrollTo(0, 0);
     };
+    const onHash = () => {
+      window.clearTimeout(fadeTimer.current);
+      if (reducedMotion() || routeKey(routeFromHash()) === shown.current) {
+        show();
+        return;
+      }
+      setLeaving(true);
+      fadeTimer.current = window.setTimeout(show, FADE_OUT_MS);
+    };
     window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      window.clearTimeout(fadeTimer.current);
+    };
   }, []);
+
+  // The drone takes a closer tone inside the cell.
+  useEffect(() => {
+    sound.setScene(route.name === 'cell' ? 'cell' : 'hearth');
+  }, [route.name]);
 
   // The phone keeps the app asleep in the background, so re-read the clock
   // whenever it comes back, and every so often while it is open.
@@ -151,6 +177,8 @@ export function App() {
     async (day: Day, character: Character, v: Verdict) => {
       await keepDay(day, character);
       setVerdict(v);
+      window.clearTimeout(fadeTimer.current);
+      setLeaving(false);
       setRoute({ name: 'hearth' });
       window.location.replace('#/');
     },
@@ -161,9 +189,12 @@ export function App() {
   const atHearth = route.name === 'hearth' || route.name === 'pledge' || route.name === 'rest';
   const needsMeasure = route.name === 'pledge' || route.name === 'rest' || route.name === 'cell';
 
+  const tabs = route.name !== 'cell';
+
   return (
-    <div className="app">
-      <main className="screen" key={routeKey(route)}>
+    <div className={`app${tabs ? '' : ' no-tabs'}`}>
+      {route.name === 'hearth' && <InstallNote />}
+      <main className={`screen${leaving ? ' leaving' : ''}`} key={routeKey(route)}>
         {loaded.status === 'failed' && (
           <div className="stack">
             <h1 className="title">Dark Bowls</h1>
@@ -210,7 +241,7 @@ export function App() {
           <SettingsScreen settings={ready.settings} onChanged={reload} />
         )}
       </main>
-      {route.name !== 'cell' && (
+      {tabs && (
         <nav className="tabs" aria-label="Screens">
           <a href="#/" aria-current={atHearth ? 'page' : undefined}>
             Hearth

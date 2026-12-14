@@ -36,6 +36,8 @@ The build looks for them and shows each in place of its painting. Hollowing is l
 - `src/game/words.ts`: result banner text
 - `src/data/`: stored records, IndexedDB storage, backup export and import
 - `src/data/migrate.ts`: reads days kept by older versions in the current shape
+- `src/sound/`: every sound, synthesised with the Web Audio API (`synth.ts`), the player that fades it in and out (`engine.ts`), which stings a banner plays (`plan.ts`) and the device's sound toggles (`prefs.ts`)
+- `src/ui/`: the Home Screen note's rule and Reduce Motion
 - `src/screens/`: one file per screen
 - `sw/`: the service worker and the build plugin that writes it into `dist/` with a per-build version
 - `scripts/splash-images.mjs`: redraws the iPhone launch images in `public/splash/` from the splash in `index.html`

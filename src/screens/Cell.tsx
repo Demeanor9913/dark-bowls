@@ -3,6 +3,7 @@ import { Ealdred } from '../components/Ealdred';
 import { NumberField, parseWhole } from '../components/NumberField';
 import type { Character, Day, Settings } from '../data/types';
 import { config } from '../game/config';
+import { sound } from '../sound/engine';
 import type { Clock } from '../game/dates';
 import { PARTING, pickLine, VIGIL_DONE, type Stakes } from '../game/ealdred';
 import {
@@ -132,6 +133,7 @@ export function Cell({ settings, state, clock, onKeep }: Props) {
   }
 
   function onHeld() {
+    sound.play('resisted');
     const held = holdTemptation(state, settings, clock);
     if (held.day) {
       void leave(
@@ -176,9 +178,11 @@ export function Cell({ settings, state, clock, onKeep }: Props) {
       {exit ? (
         <>
           <p className="note">{exit.note}</p>
-          <a className="button primary" href="#/">
-            Leave the cell
-          </a>
+          <div className="dock">
+            <a className="button primary" href="#/">
+              Leave the cell
+            </a>
+          </div>
         </>
       ) : (
         <>
@@ -218,10 +222,12 @@ export function Cell({ settings, state, clock, onKeep }: Props) {
             )
           )}
 
-          <div className="ways-out">
+          <div className="dock">
             <button className="button primary" type="button" onClick={onHeld} disabled={busy}>
               I held
             </button>
+          </div>
+          <div className="ways-out">
             {flaskOpen && !confirmFlask && (
               <button className="button" type="button" onClick={() => setConfirmFlask(true)} disabled={busy}>
                 Raise a flask

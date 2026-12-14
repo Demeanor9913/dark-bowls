@@ -94,8 +94,22 @@ Seven screens cover v1, and the home screen always shows one large button for th
 - **Image slots:** each character has an optional image. If `public/art/bearer.webp` or `public/art/ealdred.webp` exists when the app is built, it is shown instead of the painting (bearer 4:5 portrait, for example 800 x 1000; Ealdred 16:13 landscape, for example 1280 x 1040). The images must be original or open-licence.
 - **Hollowing on the portrait:** there is one Bearer portrait, painted or image. Hollowing is shown on it with filters (colour and light drain away) and overlays (a closing dark, ash, and cracks). The painted portrait also sinks its eye sockets and, at 5, shows ember eyes. Gear is drawn on the painted portrait only.
 - **Loading:** from step 4, index.html paints the dark background and bowl mark before React mounts, with iPhone launch images to match, and the manifest and theme colours set to the same near-black.
-- **Sound (step 6):** all audio is synthesised in code with the Web Audio API; no audio files. Short stings for the pledge, closing the kitchen and each result banner, plus an optional quiet ambient drone. Sound starts only after the first tap. Separate Settings toggles for stings and drone, both off by default.
+- **Sound (step 6):** all audio is synthesised in code with the Web Audio API; no audio files. Short stings for the pledge, closing the kitchen, each result banner, a boss beaten, a level gained and "I held" in the cell, plus an optional quiet ambient drone, with a different, closer tone inside Ealdred's cell. Sound starts only after the first tap. Separate Settings toggles for stings and drone, both off by default. See below.
 - **Originality:** the style is an homage. All art, icons, names, lore and sound must be original or open-licence, with nothing copied from FromSoftware's games.
+
+## Polish, sound and the install prompt (step 6)
+
+- **Sound engine:** `src/sound/`. Nothing is created until the first tap, and then only if a toggle is on: the audio context is made inside that tap, as the iPhone requires. Each sting is a recipe of oscillators and filtered noise on its own envelope, so every voice fades in and out and nothing is cut. A soft limiter sits before the speaker.
+- **Stings:** the pledge (a flame catching, an open fifth), closing the kitchen (a latch and a low bell), bowl held (rising bells over a major chord), overflowed (a sinking low tone, never harsh), unfilled (one hollow toll), a boss felled (a gong and brass; it takes the place of the held sting), a level gained (three rising bells, played a little after the banner's own sting) and "I held" (chains settle, a low bell). The pledge sting plays on the pledge itself, not on naming or changing the boss later. "I held" plays on every hold, paid or not.
+- **Drone:** a low, wide hum with a breathing fire by the hearth; in the cell a closer, drier, slowly beating tone with water dripping on stone. Switching between them crossfades over 2.5 seconds. It fades in over 3 seconds, fades out over 1.5 seconds when turned off, and fades away and stops when the app goes to the background; it returns when the app comes back (or at the next tap, if the phone will not allow it sooner).
+- **The phone's own sound:** the audio session is set to ambient where Safari allows it, so the app plays alongside the phone's music and the silent switch hushes it.
+- **Sound toggles:** a setting for this device, kept in the browser's local storage (`dark-bowls.sound`), not in the Settings record or in backups. Turning sound on or off never touches stored days, and backups stay schema 3.
+- **Design tokens:** one scale for type, letter-spacing, space and colour, at the top of `src/styles.css`. Screens use the tokens, not their own numbers.
+- **Fades:** a screen fades out (0.32 s) before the next fades in (0.8 s). A result banner fades in over about 2.4 s, line by line, and fades away over 0.9 s when touched. With the phone's Reduce Motion on, screens and banners change at once and nothing moves: the embers, the firelight and Ealdred are still.
+- **Fit:** each screen's main button sits in a dock that never scrolls below the tab bar or the home bar, so it is always in view on any iPhone, the notch and home bar areas included. Content scrolls under it and fades into the dark. Short screens (an iPhone SE, or Safari with its bars) draw a smaller bowl, and Ealdred never takes more than 44% of the screen's height.
+- **Tap targets:** everything a thumb must hit is at least 44 points, quiet links and calendar days included.
+- **Empty states:** a Chronicle with no days yet says how the first page is written; an empty trophy shelf says how a trophy is won.
+- **Install prompt:** opened in a Safari tab on an iPhone or iPad (never from the Home Screen, never on a desktop), the Hearth shows a note on adding the app to the Home Screen, and that the Home Screen app keeps its own records apart from Safari's, so days are carried across with Export and Import. Dismissing it is remembered in that browser (`dark-bowls.install-dismissed`).
 
 ## Guardrails
 
@@ -131,6 +145,8 @@ Build in this order, with a working app at the end of each step:
 
 Steps 1 to 3 are the v1 worth a week of real use before building the rest.
 
+Step 6 changes no stored record: sound toggles and the install note's dismissal live in the browser's local storage, apart from the game's data.
+
 Days stored before step 4 hold flaskUsed (true or false); they are read as flasksUsed 1 or 0, with temptationHeld false. Backups are schema 2 from step 4 and schema 3 from step 5 (the inventory holds trophies); schema 1 and 2 files still import. Data kept before step 5 needs no change: no day has a boss and the inventory is empty.
 
 ## Open questions
@@ -154,3 +170,6 @@ Days stored before step 4 hold flaskUsed (true or false); they are read as flask
 - **Bosses:** set on the Pledge screen until the kitchen closes. The x3 covers the day's whole reward including the unbroken bonus, but not reclaimed souls. Bosses beaten are counted from the stored days.
 - **Trophies:** 36 in the pool, never awarded twice. Each records its boss and date. When all are owned, a beaten boss pays but awards none.
 - **Portraits:** painted in SVG, with an optional image slot for each, found at build time. Hollowing is filters and overlays on the one portrait.
+- **Sound:** stings and drone each have their own toggle, both off by default, kept on the device and not in backups. A beaten boss's sting replaces the held sting; a level gained adds its own after it. The drone stops in the background and has a closer tone in the cell.
+- **Main buttons:** docked, so they never scroll out of view.
+- **Install prompt:** shown only in a Safari tab on an iPhone or iPad, until dismissed.
