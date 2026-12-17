@@ -15,6 +15,17 @@ npm run dev
 
 Every push to `main` runs `.github/workflows/deploy.yml`, which tests, builds and publishes to GitHub Pages at `/dark-bowls/`. In the repository's Settings → Pages, the source must be set to **GitHub Actions**.
 
+## Push notifications (the bells)
+
+`worker/` is a small Cloudflare Worker that sends the three daily notifications. Every push to `main` that touches `worker/` runs `.github/workflows/worker.yml`, which tests it and runs `wrangler deploy` with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Its storage (a SQLite Durable Object) and its cron are created by the deploy. It makes its own VAPID keys, so there is no key to add.
+
+The Pages build finds the Worker at `dark-bowls-push.<subdomain>.workers.dev` using the same token. To point the app elsewhere, set a repository variable `PUSH_URL`.
+
+```bash
+cd worker && npm install && npm test
+npx wrangler dev --test-scheduled
+```
+
 ## Optional portraits
 
 Ealdred and the Bowl Bearer are painted in SVG. To use your own pictures instead, add either or both of these files and push:
@@ -37,7 +48,9 @@ The build looks for them and shows each in place of its painting. Hollowing is l
 - `src/data/`: stored records, IndexedDB storage, backup export and import
 - `src/data/migrate.ts`: reads days kept by older versions in the current shape
 - `src/sound/`: every sound, synthesised with the Web Audio API (`synth.ts`), the player that fades it in and out (`engine.ts`), which stings a banner plays (`plan.ts`) and the device's sound toggles (`prefs.ts`)
+- `src/push/`: the bells: the day's done flags and the device's toggles (`bells.ts`, pure), and permission, subscription and calls to the Worker (`client.ts`)
 - `src/ui/`: the Home Screen note's rule and Reduce Motion
 - `src/screens/`: one file per screen
-- `sw/`: the service worker and the build plugin that writes it into `dist/` with a per-build version
+- `sw/`: the service worker (which also shows pushes and opens the right screen on a tap) and the build plugin that writes it into `dist/` with a per-build version
+- `worker/`: the bell-tower Worker: `bells.ts` (London time, which bells are due), `words.ts` (what they say), `webpush.ts` (VAPID and RFC 8291 encryption), `tower.ts` (the Durable Object's logic) and `index.ts`
 - `scripts/splash-images.mjs`: redraws the iPhone launch images in `public/splash/` from the splash in `index.html`

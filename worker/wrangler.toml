@@ -1,0 +1,27 @@
+# The Dark Bowls bell-tower: sends the app's push notifications.
+# Deployed by .github/workflows/worker.yml on every push to main that touches worker/.
+name = "dark-bowls-push"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Every minute; the Worker works out the time in Europe/London itself, so
+# clock changes need nothing here.
+[triggers]
+crons = ["* * * * *"]
+
+# One Durable Object holds the VAPID keys and the subscribed devices.
+# SQLite-backed, so it is on the Workers free plan and is created by the
+# deploy itself, with no namespace to make by hand.
+[[durable_objects.bindings]]
+name = "BELLS"
+class_name = "Bells"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Bells"]
+
+[vars]
+# Pages that may talk to the Worker. The VAPID "sub" contact is the first one.
+ALLOWED_ORIGINS = "https://demeanor9913.github.io,http://localhost:5173,http://localhost:4173"
+APP_URL = "https://demeanor9913.github.io/dark-bowls/"

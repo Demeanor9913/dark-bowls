@@ -55,3 +55,53 @@ self.addEventListener('fetch', (event) => {
     })(),
   );
 });
+
+// ── Bells (push notifications) ──────────────────────────────────────────────
+// The bell-tower Worker sends { title, body, path, tag }. Every push is shown:
+// the iPhone withdraws push from an app that receives one and shows nothing.
+
+const ICON = new URL('icon-192.png', self.location).href;
+
+/** Only the app's own routes, such as "#/pledge". */
+const safePath = (path) => (typeof path === 'string' && /^#\/[\w/-]*$/.test(path) ? path : '#/');
+
+self.addEventListener('push', (event) => {
+  let note = {};
+  try {
+    note = event.data ? event.data.json() : {};
+  } catch {
+    note = {};
+  }
+  const title = typeof note.title === 'string' && note.title ? note.title : 'Dark Bowls';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: typeof note.body === 'string' ? note.body : '',
+      tag: typeof note.tag === 'string' ? note.tag : undefined,
+      icon: ICON,
+      data: { path: safePath(note.path) },
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const path = safePath(event.notification.data && event.notification.data.path);
+  const url = new URL(path, new URL('./', self.location)).href;
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      const open = windows.find((c) => new URL(c.url).pathname.startsWith(SCOPE));
+      if (open) {
+        // The page moves itself to the screen (see src/App.tsx), then is brought forward.
+        open.postMessage({ type: 'dark-bowls-open', path });
+        try {
+          await open.focus();
+        } catch {
+          // Some phones bring the app forward themselves.
+        }
+        return;
+      }
+      await self.clients.openWindow(url);
+    })(),
+  );
+});

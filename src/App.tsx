@@ -13,6 +13,8 @@ import { CheckIn } from './screens/CheckIn';
 import { Chronicle } from './screens/Chronicle';
 import { Hearth } from './screens/Hearth';
 import { Pledge } from './screens/Pledge';
+import { flagsFor, safePath } from './push/bells';
+import * as bells from './push/client';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { sound } from './sound/engine';
 import { FADE_OUT_MS, reducedMotion } from './ui/motion';
@@ -151,6 +153,40 @@ export function App() {
   useEffect(() => {
     void reload();
   }, [reload, clock.date]);
+
+  // Tell the bell-tower the day's done flags (only those), so a bell for a task
+  // already done stays silent. Best effort: nothing here waits on it.
+  const readySettings = loaded.status === 'ready' ? loaded.settings : null;
+  const readyDays = loaded.status === 'ready' ? loaded.state.days : null;
+  useEffect(() => {
+    if (!readySettings || !readyDays) return;
+    bells.update(flagsFor(readyDays, clock.date), readySettings.checkpointTime);
+  }, [readySettings, readyDays, clock.date]);
+
+  useEffect(() => {
+    const onBack = () => {
+      if (document.visibilityState === 'visible') bells.retry();
+    };
+    window.addEventListener('online', bells.retry);
+    document.addEventListener('visibilitychange', onBack);
+    return () => {
+      window.removeEventListener('online', bells.retry);
+      document.removeEventListener('visibilitychange', onBack);
+    };
+  }, []);
+
+  // A tapped notification, when the app is already open, asks the page to go
+  // to its screen (see sw/sw.js).
+  useEffect(() => {
+    const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
+    if (!sw) return;
+    const onMessage = (e: MessageEvent) => {
+      const data = e.data as { type?: unknown; path?: unknown } | null;
+      if (data?.type === 'dark-bowls-open') window.location.hash = safePath(data.path);
+    };
+    sw.addEventListener('message', onMessage);
+    return () => sw.removeEventListener('message', onMessage);
+  }, []);
 
   // The splash in index.html covers the wait for the first read. Fade it once
   // there is something to show.
