@@ -12,18 +12,18 @@ Dark Bowls is a personal, phone-first web app that turns sticking to a daily cal
 
 ## Platform and tech
 
-Build an installable web app (PWA) with no backend, so everything runs and stays on the phone.
+Build an installable web app (PWA) with no backend for the game, so everything runs and stays on the phone. The one exception, from step 7, is a small Cloudflare Worker that rings push notifications; it learns only whether the day's tasks are done.
 
 | Area | Decision |
 | --- | --- |
 | Form | PWA for iPhone, installed from Safari with Add to Home Screen; usable on desktop |
 | Stack | React, TypeScript and Vite; hand-written CSS, no UI framework |
 | Storage | IndexedDB on the device, with JSON export and import for backup |
-| Backend | None; all game logic runs in the browser |
+| Backend | None for the game; all game logic runs in the browser. From step 7, a Cloudflare Worker (`worker/`) sends push notifications and nothing else |
 | Hosting | GitHub Pages from a public repository, deployed by a GitHub Actions workflow on every push to main. The repository is named dark-bowls, so set the Vite base path to /dark-bowls/ |
 | Offline | Service worker, from step 4; the app opens from cache and works fully offline, and a new deploy still reaches the phone |
 | Data in | Manual entry only; no Nutracheck integration or scraping |
-| Reminders | Out of scope for v1; use the phone's own reminders for morning and evening. In-world push notifications come later, after step 6 |
+| Reminders | Out of scope for v1. From step 7, in-world push notifications (bells) from the Worker, on the Workers free plan |
 
 ## Daily loop
 
@@ -84,7 +84,7 @@ Seven screens cover v1, and the home screen always shows one large button for th
 | Bowl Bearer | Level, stats, portrait with hollowing state, gear and titles |
 | Cell | Ealdred behind the bars, his line, the vigil timer, the optional eaten-so-far field and the three ways out |
 | Chronicle | Calendar of past days, bosses beaten, trophy items and their lore |
-| Settings | Calorie and protein targets, band, checkpoint time, export and import; from step 6, sound toggles; later, a notifications toggle |
+| Settings | Calorie and protein targets, band, checkpoint time, export and import; from step 6, sound toggles; from step 7, bells: an "Allow notifications" button, a toggle per bell and "Send a test" |
 
 - **Look:** near-black background, ash and ember tones, one dull-gold accent, sparse layout, slow fades. No confetti.
 - **Type:** an open-licence serif such as EB Garamond or Cormorant Garamond.
@@ -110,6 +110,29 @@ Seven screens cover v1, and the home screen always shows one large button for th
 - **Tap targets:** everything a thumb must hit is at least 44 points, quiet links and calendar days included.
 - **Empty states:** a Chronicle with no days yet says how the first page is written; an empty trophy shelf says how a trophy is won.
 - **Install prompt:** opened in a Safari tab on an iPhone or iPad (never from the Home Screen, never on a desktop), the Hearth shows a note on adding the app to the Home Screen, and that the Home Screen app keeps its own records apart from Safari's, so days are carried across with Export and Import. Dismissing it is remembered in that browser (`dark-bowls.install-dismissed`).
+
+## Bells: push notifications (step 7)
+
+Three in-world notifications, sent as standard Web Push with VAPID to the app on the iPhone's Home Screen (iOS 16.4 or later). They are called bells in the app.
+
+| Bell | Time (Europe/London) | Silent if | Says | A tap opens |
+| --- | --- | --- | --- | --- |
+| Dawn | 06:30 | The day is pledged, or at rest | "The hearth is cold." Dawn is grey at the window. Kindle the fire and name the day's measure. | Pledge |
+| The kitchen | The checkpoint time from Settings (default 20:00) | The kitchen is closed, or the day is at rest | "The kitchen closes." Night gathers at the door. Bar it now, and what you carry is sealed. | Hearth, where closing the kitchen is the main button |
+| Late | 21:30 | The day is at rest (checked in) | "The fire still waits." Sit with it when you are ready. The day may be told tonight, or at first light. | Check-in for today |
+| Test | At once | Never | "A bell in the dark." So the hearth will call you. Nothing more is asked tonight. | Settings |
+
+- **The Worker:** `worker/`, deployed to Cloudflare by `.github/workflows/worker.yml` on every push to main that touches it, with the repository secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. It is named `dark-bowls-push` and served at `dark-bowls-push.<account subdomain>.workers.dev`.
+- **Storage:** one SQLite-backed Durable Object, which is on the Workers free plan and is created by the deploy from `wrangler.toml`, with no namespace or database to make by hand. It holds the VAPID key pair and up to six devices; a seventh lets the longest silent go.
+- **VAPID keys:** made by the Worker itself on first use and kept in the Durable Object, so no private key is ever handled by a person or stored in GitHub. The app fetches the public key. If the keys are ever lost, the Worker makes new ones and Settings asks to allow notifications again.
+- **Timing:** a cron trigger runs every minute. The Worker reads the London clock with `Intl` each time, so the bells keep their hour across the clock changes. A bell rings once a day per device, and may still ring up to 45 minutes late if a run is missed, never later.
+- **What the app sends:** for each device, its push subscription, the three toggles, the kitchen time, and three done flags for the day (pledged, kitchen closed, at rest). Never calories, protein, souls, flasks or a boss's name. Flags are sent when the records are read and they have changed, and again when the phone comes back online or the app to the front.
+- **Settings:** "Allow notifications" asks the iPhone's permission on the tap itself. Once allowed, a toggle for each bell (all on to start), "Send a test", and "Silence them", which unsubscribes this device. In a Safari tab on an iPhone, the section says bells ring only for the Home Screen app. If permission was refused, it says where to allow it.
+- **Device setting:** the toggles and the device's id are kept in the browser's local storage (`dark-bowls.bells`), not in the Settings record or in backups. Backups stay schema 3.
+- **Worker unreachable:** the app never waits on it. Every call has a short timeout; the game, its records and the Settings screen work as before, a changed toggle is kept on the phone and carried to the Worker when it answers, and "Send a test" says the bell-tower cannot be reached.
+- **Taps:** the service worker shows every push (the iPhone withdraws push from apps that show nothing), and a tap brings the app forward on the bell's screen, or opens it there.
+- **App build:** the Pages workflow looks up the account's workers.dev subdomain with the same Cloudflare token and builds the app with `VITE_PUSH_URL`. A repository variable `PUSH_URL` overrides it. With neither, the app is built without bells and says so in Settings.
+- **Free plan:** one cron trigger, about 1,440 Worker and Durable Object requests a day, and a few kilobytes of storage, all far inside the free allowance.
 
 ## Guardrails
 
@@ -141,11 +164,11 @@ Build in this order, with a working app at the end of each step:
 4. Character: levels, stats and the hollowing portrait. Stacking flasks. Fast loading and the service worker (brought forward from step 6). The temptation dungeon.
 5. Bosses, trophy items, lore text and the Chronicle.
 6. Visual polish, install prompt and sound.
-7. Later: in-world push notifications for the morning pledge and kitchen closing, using a small free push service and a Settings toggle. Build last.
+7. In-world push notifications (bells): pledge at dawn, kitchen closing, and a late nudge, from a Cloudflare Worker, with Settings toggles. See above.
 
 Steps 1 to 3 are the v1 worth a week of real use before building the rest.
 
-Step 6 changes no stored record: sound toggles and the install note's dismissal live in the browser's local storage, apart from the game's data.
+Step 6 changes no stored record: sound toggles and the install note's dismissal live in the browser's local storage, apart from the game's data. Step 7 changes none either: the bells' toggles and device id live there too.
 
 Days stored before step 4 hold flaskUsed (true or false); they are read as flasksUsed 1 or 0, with temptationHeld false. Backups are schema 2 from step 4 and schema 3 from step 5 (the inventory holds trophies); schema 1 and 2 files still import. Data kept before step 5 needs no change: no day has a boss and the inventory is empty.
 
@@ -173,3 +196,7 @@ Days stored before step 4 hold flaskUsed (true or false); they are read as flask
 - **Sound:** stings and drone each have their own toggle, both off by default, kept on the device and not in backups. A beaten boss's sting replaces the held sting; a level gained adds its own after it. The drone stops in the background and has a closer tone in the cell.
 - **Main buttons:** docked, so they never scroll out of view.
 - **Install prompt:** shown only in a Safari tab on an iPhone or iPad, until dismissed.
+- **Push service:** a Cloudflare Worker on the free plan, with a SQLite Durable Object for storage and a cron every minute; deployed by GitHub Actions with no dashboard steps.
+- **Bell times:** 06:30, the checkpoint time (20:00 by default), and 21:30, all Europe/London. The kitchen bell follows the checkpoint time because the kitchen cannot be closed before it.
+- **Bell privacy:** the Worker hears only done flags for the day, never calories, protein or souls.
+- **VAPID keys:** made and kept by the Worker; no secret to add by hand.

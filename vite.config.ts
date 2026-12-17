@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -18,5 +18,7 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
+    // The Worker has its own tests, run in worker/.
+    exclude: [...configDefaults.exclude, 'worker/**'],
   },
 });

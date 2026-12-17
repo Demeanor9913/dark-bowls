@@ -6,6 +6,8 @@ import type { AppData, Settings } from '../data/types';
 import { config } from '../game/config';
 import { sound } from '../sound/engine';
 import type { SoundPrefs } from '../sound/prefs';
+import { BellsSettings } from '../components/BellsSettings';
+import { Switch } from '../components/Switch';
 
 interface Props {
   settings: Settings | null;
@@ -251,6 +253,8 @@ export function SettingsScreen({ settings, onChanged }: Props) {
         />
       </section>
 
+      <BellsSettings kitchenTime={settings?.checkpointTime ?? null} />
+
       <section className="group">
         <h2>Backup</h2>
         <p className="hint">
@@ -294,18 +298,5 @@ export function SettingsScreen({ settings, onChanged }: Props) {
         </p>
       </section>
     </div>
-  );
-}
-
-function Switch({ label, detail, on, onChange }: { label: string; detail: string; on: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <label className="switch">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} />
-      <span className="switch-track" aria-hidden="true" />
-      <span className="switch-text">
-        <span>{label}</span>
-        <span className="hint">{detail}</span>
-      </span>
-    </label>
   );
 }
