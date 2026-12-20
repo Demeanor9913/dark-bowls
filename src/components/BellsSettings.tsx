@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { NUDGE_TIME, PLEDGE_TIME, type BellKind, type BellPrefs } from '../push/bells';
 import * as bells from '../push/client';
 import { Switch } from './Switch';
+import { TowerStatus } from './TowerStatus';
 
 interface Props {
   /** The kitchen bell rings at the checkpoint time; null until the measure is set. */
@@ -147,6 +148,7 @@ export function BellsSettings({ kitchenTime }: Props) {
                   Silence them
                 </button>
               </div>
+              <TowerStatus key={note} />
             </>
           )}
         </>

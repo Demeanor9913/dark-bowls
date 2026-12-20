@@ -6,6 +6,9 @@
 //   "device:<id>"   one subscribed device: its push subscription, its toggles,
 //                   the kitchen time and the day's done flags
 //   "rung:<id>"     which bells have rung for that device today
+//   "tried:<id>"    when each bell last failed today, so it is retried gently
+//   "soon:<id>"     a kitchen bell asked for with "Ring in 2 minutes"
+//   "log:<id>"      the device's last ten send attempts, kept even if it is let go
 
 import {
   DEFAULT_KITCHEN,
@@ -14,12 +17,15 @@ import {
   KINDS,
   londonClock,
   markRung,
+  markTried,
+  nextRings,
   type DayFlags,
   type Kind,
   type Prefs,
   type Rung,
+  type Tried,
 } from './bells';
-import { isPushEndpoint, makeVapidKeys, type PushSubscriptionJson, type SendResult, type VapidKeys } from './webpush';
+import { isPushEndpoint, makeVapidKeys, type PushSubscriptionJson, type SendReport, type VapidKeys } from './webpush';
 import type { NoteKind } from './words';
 
 export interface Store {
@@ -29,7 +35,27 @@ export interface Store {
   list<T>(options: { prefix: string }): Promise<Map<string, T>>;
 }
 
-export type Send = (sub: PushSubscriptionJson, kind: NoteKind, keys: VapidKeys) => Promise<SendResult>;
+export type Send = (sub: PushSubscriptionJson, kind: NoteKind, keys: VapidKeys) => Promise<SendReport>;
+
+/** Why a bell was sent: at its hour, by "Ring in 2 minutes", or by "Send a test". */
+export type Why = 'scheduled' | 'soon' | 'test';
+
+/** One send attempt, as the status panel shows it. */
+export interface Attempt {
+  /** When it was tried (ms). */
+  at: number;
+  kind: NoteKind;
+  why: Why;
+  result: SendReport['result'];
+  status?: number;
+  reason?: string;
+}
+
+export const LOG_LENGTH = 10;
+/** "Ring in 2 minutes". */
+export const SOON_MS = 2 * 60_000;
+/** A ring asked for but missed (no cron run) is dropped after this long. */
+const SOON_LATE_MS = 15 * 60_000;
 
 export interface Device {
   subscription: PushSubscriptionJson;
@@ -117,14 +143,15 @@ export class Tower {
       return json({ publicKey: (await this.keys()).publicKey });
     }
 
-    const m = /^\/devices\/([^/]+)(\/test)?$/.exec(path);
+    const m = /^\/devices\/([^/]+)(\/test|\/soon)?$/.exec(path);
     if (!m || !isDeviceId(m[1]!)) return json({ error: 'Not found.' }, 404);
     const id = m[1]!;
 
     if (m[2]) {
       if (request.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
-      return this.test(id);
+      return m[2] === '/test' ? this.test(id) : this.soon(id);
     }
+    if (request.method === 'GET') return this.status(id);
     if (request.method === 'PUT') return this.put(id, request);
     if (request.method === 'DELETE') {
       await this.forget(id);
@@ -162,9 +189,61 @@ export class Tower {
     }
   }
 
-  private async forget(id: string): Promise<void> {
+  /** Lets a device go. Its log is kept when the push service withdrew it, so the panel can say why. */
+  private async forget(id: string, keepLog = false): Promise<void> {
     await this.store.delete(`device:${id}`);
     await this.store.delete(`rung:${id}`);
+    await this.store.delete(`tried:${id}`);
+    await this.store.delete(`soon:${id}`);
+    if (!keepLog) await this.store.delete(`log:${id}`);
+  }
+
+  /** Sends one bell and writes the attempt to the device's log. Never throws. */
+  private async attempt(id: string, device: Device, kind: NoteKind, why: Why, keys: VapidKeys): Promise<SendReport> {
+    let report: SendReport;
+    try {
+      report = await this.send(device.subscription, kind, keys);
+    } catch (e) {
+      report = { result: 'failed', reason: (e instanceof Error ? e.message : String(e)).slice(0, 120) };
+    }
+    const entry: Attempt = { at: this.now(), kind, why, result: report.result };
+    if (report.status !== undefined) entry.status = report.status;
+    if (report.reason !== undefined) entry.reason = report.reason;
+    const log = (await this.store.get<Attempt[]>(`log:${id}`)) ?? [];
+    await this.store.put(`log:${id}`, [entry, ...log].slice(0, LOG_LENGTH));
+    return report;
+  }
+
+  /** What the tower holds for one device, for the app's status panel. */
+  private async status(id: string): Promise<Response> {
+    const device = await this.store.get<Device>(`device:${id}`);
+    const log = (await this.store.get<Attempt[]>(`log:${id}`)) ?? [];
+    const clock = londonClock(new Date(this.now()));
+    const now = { date: clock.date, time: `${pad(Math.floor(clock.minutes / 60))}:${pad(clock.minutes % 60)}` };
+    if (!device) return json({ known: false, now, log });
+    const rung = (await this.store.get<Rung>(`rung:${id}`)) ?? null;
+    const soon = (await this.store.get<{ at: number }>(`soon:${id}`)) ?? null;
+    return json({
+      known: true,
+      now,
+      prefs: device.prefs,
+      kitchen: device.kitchen,
+      today: device.today,
+      next: nextRings(clock, device.prefs, device.kitchen, device.today, rung),
+      rung: rung?.date === clock.date ? rung.kinds : [],
+      soon: soon?.at ?? null,
+      seen: device.seen,
+      log,
+    });
+  }
+
+  /** "Ring in 2 minutes": a real kitchen bell, sent by the minute's cron run like any other. */
+  private async soon(id: string): Promise<Response> {
+    const device = await this.store.get<Device>(`device:${id}`);
+    if (!device) return json({ result: 'unknown' }, 404);
+    const at = this.now() + SOON_MS;
+    await this.store.put(`soon:${id}`, { at });
+    return json({ at });
   }
 
   private async test(id: string): Promise<Response> {
@@ -174,47 +253,73 @@ export class Tower {
     const now = this.now();
     if (device.lastTest && now - device.lastTest < TEST_GAP_MS) return json({ result: 'wait' }, 429);
     await this.store.put<Device>(key, { ...device, lastTest: now });
-    const result = await this.send(device.subscription, 'test', await this.keys());
-    if (result === 'gone') await this.forget(id);
-    return json({ result });
+    const report = await this.attempt(id, device, 'test', 'test', await this.keys());
+    if (report.result === 'gone') await this.forget(id, true);
+    return json({ result: report.result, status: report.status, reason: report.reason });
   }
 
-  /** Run each minute: rings every bell that is due, on every device. */
+  /**
+   * Run each minute: rings every bell that is due, on every device. One
+   * device's trouble never stops the others, and a bell that fails waits a few
+   * minutes before it is tried again, so a push service that refuses is not
+   * asked forty-five times in a row.
+   */
   async tick(): Promise<{ rung: number }> {
     const devices = await this.store.list<Device>({ prefix: 'device:' });
     if (devices.size === 0) return { rung: 0 };
-    const clock = londonClock(new Date(this.now()));
     let count = 0;
     let keys: VapidKeys | null = null;
 
     for (const [key, device] of devices) {
       const id = key.slice('device:'.length);
-      const rung = (await this.store.get<Rung>(`rung:${id}`)) ?? null;
-      const due = dueBells(clock, device.prefs, device.kitchen, device.today, rung);
-      if (due.length === 0) continue;
-      keys ??= await this.keys();
+      try {
+        const clock = londonClock(new Date(this.now()));
+        const rung = (await this.store.get<Rung>(`rung:${id}`)) ?? null;
+        const tried = (await this.store.get<Tried>(`tried:${id}`)) ?? null;
+        const soon = (await this.store.get<{ at: number }>(`soon:${id}`)) ?? null;
+        const due = dueBells(clock, device.prefs, device.kitchen, device.today, rung, tried);
+        const soonDue = soon !== null && this.now() >= soon.at;
+        if (due.length === 0 && !soonDue) continue;
+        keys ??= await this.keys();
 
-      const sent: Kind[] = [];
-      let gone = false;
-      for (const kind of due) {
-        const result = await this.send(device.subscription, kind, keys);
-        if (result === 'sent') sent.push(kind);
-        if (result === 'gone') {
-          gone = true;
-          break;
+        if (soonDue) {
+          await this.store.delete(`soon:${id}`);
+          if (this.now() - soon.at < SOON_LATE_MS) {
+            const report = await this.attempt(id, device, 'kitchen', 'soon', keys);
+            if (report.result === 'gone') {
+              await this.forget(id, true);
+              continue;
+            }
+            if (report.result === 'sent') count++;
+          }
         }
-        // A failure is tried again next minute, until the bell is too late to matter.
-      }
-      if (gone) {
-        await this.forget(id);
-        continue;
-      }
-      if (sent.length > 0) {
-        await this.store.put(`rung:${id}`, markRung(rung, clock.date, sent));
-        count += sent.length;
+
+        const sent: Kind[] = [];
+        const failed: Kind[] = [];
+        let gone = false;
+        for (const kind of due) {
+          const report = await this.attempt(id, device, kind, 'scheduled', keys);
+          if (report.result === 'sent') sent.push(kind);
+          else if (report.result === 'gone') {
+            gone = true;
+            break;
+          } else failed.push(kind);
+        }
+        if (gone) {
+          await this.forget(id, true);
+          continue;
+        }
+        if (sent.length > 0) {
+          await this.store.put(`rung:${id}`, markRung(rung, clock.date, sent));
+          count += sent.length;
+        }
+        if (failed.length > 0) await this.store.put(`tried:${id}`, markTried(tried, clock, failed));
+      } catch {
+        // Storage trouble for this device alone; the next minute tries again.
       }
     }
     return { rung: count };
   }
 }
 
+const pad = (n: number) => String(n).padStart(2, '0');

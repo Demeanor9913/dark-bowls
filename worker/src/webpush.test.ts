@@ -2,7 +2,7 @@ import { createECDH } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 // The reference implementation of RFC 8188, used here only to read what we wrote.
 import * as ece from 'http_ece';
-import { b64url, encrypt, fromB64url, isPushEndpoint, makeVapidKeys, vapidHeader } from './webpush';
+import { b64url, encrypt, fromB64url, isPushEndpoint, JWT_REUSE_MS, makeVapidKeys, sendPush, VapidCache, vapidHeader } from './webpush';
 
 describe('message encryption', () => {
   // RFC 8291, Appendix A: the worked example, byte for byte.
@@ -84,6 +84,68 @@ describe('VAPID', () => {
       new TextEncoder().encode(`${h}.${c}`),
     );
     expect(ok).toBe(true);
+  });
+});
+
+async function subscriber() {
+  const pair = (await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits'])) as CryptoKeyPair;
+  const raw = new Uint8Array((await crypto.subtle.exportKey('raw', pair.publicKey)) as ArrayBuffer);
+  return {
+    endpoint: 'https://web.push.apple.com/QABC',
+    keys: { p256dh: b64url(raw), auth: b64url(crypto.getRandomValues(new Uint8Array(16))) },
+  };
+}
+
+describe('sending', () => {
+  const message = { topic: 'kitchen', ttl: 3600, payload: { title: 'x' } };
+  const at = Date.UTC(2026, 11, 17, 20, 0);
+
+  it('reuses one VAPID token for an hour, as Apple asks, then makes a new one', async () => {
+    const keys = await makeVapidKeys();
+    const cache = new VapidCache();
+    const seen: string[] = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      seen.push((init.headers as Record<string, string>).Authorization!);
+      return new Response(null, { status: 201 });
+    }) as unknown as typeof fetch;
+    const sub = await subscriber();
+    for (const t of [at, at + 60_000, at + 30 * 60_000, at + JWT_REUSE_MS - 1, at + JWT_REUSE_MS]) {
+      expect(await sendPush(sub, message, keys, 'https://example.org/', t, { cache, fetcher })).toEqual({
+        result: 'sent',
+        status: 201,
+      });
+    }
+    expect(new Set(seen.slice(0, 4)).size).toBe(1);
+    expect(seen[4]).not.toBe(seen[0]);
+    // Good for longer than it is reused, and well under Apple's one-day limit.
+    const claims = JSON.parse(new TextDecoder().decode(fromB64url(seen[0]!.split('.')[1]!)));
+    expect(claims.exp).toBe(at / 1000 + 2 * 3600);
+  });
+
+  it('reports the push service’s status and reason', async () => {
+    const keys = await makeVapidKeys();
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ reason: 'TooManyRequests' }), { status: 429 })) as unknown as typeof fetch;
+    expect(await sendPush(await subscriber(), message, keys, 'https://example.org/', at, { fetcher })).toEqual({
+      result: 'failed',
+      status: 429,
+      reason: 'TooManyRequests',
+    });
+    const gone = (async () => new Response(JSON.stringify({ reason: 'Unregistered' }), { status: 410 })) as unknown as typeof fetch;
+    expect((await sendPush(await subscriber(), message, keys, 'https://example.org/', at, { fetcher: gone })).result).toBe('gone');
+  });
+
+  it('never throws: a bad subscription key or a silent push service comes back as a failure', async () => {
+    const keys = await makeVapidKeys();
+    const bad = { endpoint: 'https://web.push.apple.com/Q', keys: { p256dh: 'A'.repeat(87), auth: 'c'.repeat(22) } };
+    const ok = (async () => new Response(null, { status: 201 })) as unknown as typeof fetch;
+    expect((await sendPush(bad, message, keys, 'https://example.org/', at, { fetcher: ok })).result).toBe('failed');
+
+    const hang = ((_u: string, init: RequestInit) =>
+      new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)))) as unknown as typeof fetch;
+    expect(
+      await sendPush(await subscriber(), message, keys, 'https://example.org/', at, { fetcher: hang, timeoutMs: 20 }),
+    ).toEqual({ result: 'failed', reason: 'No answer from the push service' });
   });
 });
 

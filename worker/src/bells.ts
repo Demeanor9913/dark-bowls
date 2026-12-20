@@ -80,9 +80,19 @@ export interface Rung {
   kinds: Kind[];
 }
 
+/** After a failed try, a bell waits this long before it is tried again. */
+export const RETRY_GAP_MINUTES = 5;
+
+/** When each bell last failed today (London minutes), so a failing push service is not hammered. */
+export interface Tried {
+  date: string;
+  at: Partial<Record<Kind, number>>;
+}
+
 /**
  * The bells to ring now: switched on, their time come (but not long past),
- * not yet rung today, and their task not already done.
+ * not yet rung today, their task not already done, and not tried and failed
+ * in the last few minutes.
  */
 export function dueBells(
   clock: LondonClock,
@@ -90,12 +100,16 @@ export function dueBells(
   kitchen: string,
   flags: DayFlags | null,
   rung: Rung | null,
+  tried: Tried | null = null,
 ): Kind[] {
   const already = rung?.date === clock.date ? rung.kinds : [];
+  const failedAt = tried?.date === clock.date ? tried.at : {};
   return KINDS.filter((kind) => {
     if (!prefs[kind] || already.includes(kind)) return false;
     const late = clock.minutes - minutesOf(timeOf(kind, kitchen));
     if (late < 0 || late >= LATE_LIMIT_MINUTES) return false;
+    const last = failedAt[kind];
+    if (last !== undefined && clock.minutes - last < RETRY_GAP_MINUTES && clock.minutes >= last) return false;
     return !isDone(kind, clock.date, flags);
   });
 }
@@ -104,4 +118,54 @@ export function dueBells(
 export function markRung(rung: Rung | null, date: string, kinds: Kind[]): Rung {
   const before = rung?.date === date ? rung.kinds : [];
   return { date, kinds: [...new Set([...before, ...kinds])] };
+}
+
+/** Notes the bells that failed this minute. */
+export function markTried(tried: Tried | null, clock: LondonClock, kinds: Kind[]): Tried {
+  const before = tried?.date === clock.date ? tried.at : {};
+  const at = { ...before };
+  for (const kind of kinds) at[kind] = clock.minutes;
+  return { date: clock.date, at };
+}
+
+/** The calendar day after a YYYY-MM-DD date. */
+export function nextDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}
+
+export type TodayState = 'waiting' | 'ringing' | 'rung' | 'done' | 'passed' | 'off';
+
+export interface NextRing {
+  kind: Kind;
+  /** Europe/London wall-clock time. */
+  time: string;
+  /** The London date it will next ring, or null while it is switched off. */
+  date: string | null;
+  /** How it stands today. */
+  today: TodayState;
+}
+
+/** When each bell will next ring, as the tower sees it now. */
+export function nextRings(
+  clock: LondonClock,
+  prefs: Prefs,
+  kitchen: string,
+  flags: DayFlags | null,
+  rung: Rung | null,
+): NextRing[] {
+  const already = rung?.date === clock.date ? rung.kinds : [];
+  return KINDS.map((kind) => {
+    const time = timeOf(kind, kitchen);
+    if (!prefs[kind]) return { kind, time, date: null, today: 'off' };
+    const late = clock.minutes - minutesOf(time);
+    let today: TodayState;
+    if (already.includes(kind)) today = 'rung';
+    else if (isDone(kind, clock.date, flags)) today = 'done';
+    else if (late >= LATE_LIMIT_MINUTES) today = 'passed';
+    else if (late >= 0) today = 'ringing';
+    else today = 'waiting';
+    const date = today === 'waiting' || today === 'ringing' ? clock.date : nextDate(clock.date);
+    return { kind, time, date, today };
+  });
 }

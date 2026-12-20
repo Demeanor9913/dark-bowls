@@ -1759,3 +1759,67 @@ input::placeholder {
     padding-top: calc(env(safe-area-inset-top) + var(--space-l));
   }
 }
+
+/* Settings > Bells > Bell-tower status */
+
+.tower {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  padding-top: var(--space-m);
+  border-top: 1px solid var(--line);
+}
+
+.tower h3,
+.tower h4 {
+  margin: var(--space-xs) 0 0;
+  font-size: var(--text-caps);
+  font-weight: 500;
+  letter-spacing: var(--caps-tight);
+  text-transform: uppercase;
+  color: var(--ash-dim);
+}
+
+.tower h3 {
+  color: var(--ash);
+  letter-spacing: var(--caps);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-xs) var(--space-m);
+  margin: 0;
+  font-size: var(--text-hint);
+}
+
+.facts dt {
+  color: var(--ash);
+}
+
+.facts dd {
+  margin: 0;
+  color: var(--bone);
+  overflow-wrap: anywhere;
+}
+
+.facts-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-hint);
+}
+
+.facts-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  color: var(--bone);
+}
+
+.facts-list .hint {
+  overflow-wrap: anywhere;
+}
