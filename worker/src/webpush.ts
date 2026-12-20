@@ -66,12 +66,18 @@ export async function makeVapidKeys(): Promise<VapidKeys> {
   return { privateJwk, publicKey: b64url(jwkToPoint(privateJwk)) };
 }
 
-/** The Authorization header for one push service, good for an hour. */
-export async function vapidHeader(endpoint: string, keys: VapidKeys, subject: string, now: number): Promise<string> {
+/** The Authorization header for one push service, good for an hour unless told otherwise. */
+export async function vapidHeader(
+  endpoint: string,
+  keys: VapidKeys,
+  subject: string,
+  now: number,
+  lifeSeconds = 3600,
+): Promise<string> {
   const header = b64url(enc.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
   const claims = b64url(
     enc.encode(
-      JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + 3600, sub: subject }),
+      JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(now / 1000) + lifeSeconds, sub: subject }),
     ),
   );
   const key = await crypto.subtle.importKey(
@@ -165,19 +171,82 @@ export interface PushMessage {
 
 export type SendResult = 'sent' | 'gone' | 'failed';
 
+/** What one attempt came to, kept in the bell-tower's log. */
+export interface SendReport {
+  result: SendResult;
+  /** The push service's HTTP status, if it answered. */
+  status?: number;
+  /** Its reason (Apple sends one, such as "BadJwtToken"), or what went wrong on the way. */
+  reason?: string;
+}
+
+/** A push request that has not been answered in this long is given up for this minute. */
+export const SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Apple asks that a VAPID token is not refreshed more often than once an hour,
+ * so one is made per push service and reused for an hour. It stays valid for
+ * two (Apple refuses anything over a day ahead).
+ */
+export const JWT_REUSE_MS = 60 * 60_000;
+export const JWT_LIFE_S = 2 * 3600;
+
+export class VapidCache {
+  private kept = new Map<string, { header: string; made: number }>();
+
+  async header(endpoint: string, keys: VapidKeys, subject: string, now: number): Promise<string> {
+    const id = `${new URL(endpoint).origin} ${keys.publicKey} ${subject}`;
+    const had = this.kept.get(id);
+    if (had && now - had.made >= 0 && now - had.made < JWT_REUSE_MS) return had.header;
+    const header = await vapidHeader(endpoint, keys, subject, now, JWT_LIFE_S);
+    this.kept.set(id, { header, made: now });
+    return header;
+  }
+}
+
+const sharedCache = new VapidCache();
+
+async function reasonOf(res: Response): Promise<string | undefined> {
+  try {
+    const text = (await res.text()).slice(0, 300);
+    if (!text) return undefined;
+    try {
+      const v = JSON.parse(text) as { reason?: unknown };
+      if (typeof v.reason === 'string') return v.reason.slice(0, 80);
+    } catch {
+      // Not JSON.
+    }
+    return text.replace(/\s+/g, ' ').slice(0, 80);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Sends one message. Never throws: every way it can go wrong comes back as a report. */
 export async function sendPush(
   sub: PushSubscriptionJson,
   message: PushMessage,
   keys: VapidKeys,
   subject: string,
   now = Date.now(),
-): Promise<SendResult> {
-  const body = await encrypt(sub, enc.encode(JSON.stringify(message.payload)));
+  options: { cache?: VapidCache; fetcher?: typeof fetch; timeoutMs?: number } = {},
+): Promise<SendReport> {
+  const cache = options.cache ?? sharedCache;
+  const fetcher = options.fetcher ?? fetch;
+  let body: Uint8Array;
+  let authorization: string;
   try {
-    const res = await fetch(sub.endpoint, {
+    body = await encrypt(sub, enc.encode(JSON.stringify(message.payload)));
+    authorization = await cache.header(sub.endpoint, keys, subject, now);
+  } catch (e) {
+    return { result: 'failed', reason: `Could not seal the message: ${e instanceof Error ? e.message : String(e)}`.slice(0, 120) };
+  }
+  let res: Response;
+  try {
+    res = await fetcher(sub.endpoint, {
       method: 'POST',
       headers: {
-        Authorization: await vapidHeader(sub.endpoint, keys, subject, now),
+        Authorization: authorization,
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
         TTL: String(message.ttl),
@@ -185,14 +254,16 @@ export async function sendPush(
         Topic: message.topic,
       },
       body,
+      signal: AbortSignal.timeout(options.timeoutMs ?? SEND_TIMEOUT_MS),
     });
-    if (res.ok) return 'sent';
-    // The subscription has been withdrawn (permission revoked, app removed).
-    if (res.status === 404 || res.status === 410) return 'gone';
-    return 'failed';
-  } catch {
-    return 'failed';
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
+    return { result: 'failed', reason: timedOut ? 'No answer from the push service' : 'Could not reach the push service' };
   }
+  const reason = res.ok ? undefined : await reasonOf(res);
+  // The subscription has been withdrawn (permission revoked, app removed).
+  if (res.status === 404 || res.status === 410) return { result: 'gone', status: res.status, reason };
+  return { result: res.ok ? 'sent' : 'failed', status: res.status, reason };
 }
 
 /** Only real push services are written to, so the Worker cannot be used to post elsewhere. */

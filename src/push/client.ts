@@ -10,6 +10,7 @@ import {
   keyBytes,
   newDeviceId,
   parseBellsLocal,
+  type BellKind,
   type BellPrefs,
   type BellsLocal,
   type DayFlags,
@@ -83,6 +84,12 @@ async function subscription(): Promise<PushSubscription | null> {
 
 /** The latest day flags and kitchen time, given by the app each time it reads its records. */
 let latest: { today: DayFlags; kitchen: string } | null = null;
+/**
+ * The first message of each launch is always sent, even if unchanged, so a
+ * device the bell-tower has let go (or lost) is hung again the next time the
+ * app opens, rather than only when a flag changes.
+ */
+let sentThisLaunch = false;
 
 export function prefs(): BellPrefs {
   return readLocal().prefs;
@@ -167,10 +174,11 @@ export async function sync(force = false): Promise<Reply | 'off'> {
   if (!sub) return 'off';
   const message = deviceMessage(sub.toJSON(), local.prefs, latest.kitchen, latest.today);
   const text = JSON.stringify(message);
-  if (!force && text === local.sent) return 'ok';
+  if (!force && sentThisLaunch && text === local.sent) return 'ok';
   const res = await call('PUT', `/devices/${local.deviceId}`, message);
   if (!res) return 'unreachable';
   if (!res.ok) return 'refused';
+  sentThisLaunch = true;
   writeLocal({ ...readLocal(), sent: text });
   return 'ok';
 }
@@ -208,6 +216,67 @@ export async function test(): Promise<'sent' | 'wait' | 'gone' | 'unreachable' |
       return 'gone';
     }
     return result === 'sent' ? 'sent' : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+/** What the bell-tower holds for this device: see worker/src/tower.ts. */
+export interface TowerStatus {
+  known: boolean;
+  now: { date: string; time: string };
+  prefs?: BellPrefs;
+  kitchen?: string;
+  today?: DayFlags | null;
+  next?: { kind: BellKind; time: string; date: string | null; today: string }[];
+  rung?: BellKind[];
+  soon?: number | null;
+  log: { at: number; kind: string; why: string; result: string; status?: number; reason?: string }[];
+}
+
+export type StatusReply =
+  | { kind: 'ok'; status: TowerStatus; subscribed: boolean }
+  | { kind: 'unreachable' }
+  | { kind: 'off' };
+
+async function fetchStatus(id: string): Promise<TowerStatus | null> {
+  const res = await call('GET', `/devices/${id}`);
+  if (!res?.ok) return null;
+  try {
+    return (await res.json()) as TowerStatus;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Asks the bell-tower what it holds for this device. If it has let the device
+ * go while this phone is still subscribed, the device is hung again first.
+ */
+export async function towerStatus(): Promise<StatusReply> {
+  const id = readLocal().deviceId;
+  if (!id || support() !== 'ready') return { kind: 'off' };
+  let status = await fetchStatus(id);
+  if (!status) return { kind: 'unreachable' };
+  const sub = await subscription();
+  if (!status.known && sub && Notification.permission === 'granted') {
+    if ((await sync(true)) === 'ok') status = (await fetchStatus(id)) ?? status;
+  }
+  return { kind: 'ok', status, subscribed: sub !== null && Notification.permission === 'granted' };
+}
+
+/** "Ring in 2 minutes": the bell-tower sends a real kitchen bell from its next cron runs. */
+export async function ringSoon(): Promise<{ at: number } | 'unreachable' | 'failed'> {
+  const synced = await sync(true);
+  if (synced === 'unreachable') return 'unreachable';
+  const id = readLocal().deviceId;
+  if (!id) return 'failed';
+  const res = await call('POST', `/devices/${id}/soon`);
+  if (!res) return 'unreachable';
+  if (!res.ok) return 'failed';
+  try {
+    const { at } = (await res.json()) as { at?: unknown };
+    return typeof at === 'number' ? { at } : 'failed';
   } catch {
     return 'failed';
   }
