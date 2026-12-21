@@ -2,7 +2,8 @@ import { createECDH } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 // The reference implementation of RFC 8188, used here only to read what we wrote.
 import * as ece from 'http_ece';
-import { b64url, encrypt, fromB64url, isPushEndpoint, JWT_REUSE_MS, makeVapidKeys, sendPush, VapidCache, vapidHeader } from './webpush';
+import { b64url, encrypt, fromB64url, isPushEndpoint, isTopic, JWT_REUSE_MS, makeVapidKeys, sendPush, VapidCache, vapidHeader } from './webpush';
+import { messageFor, NOTE_KINDS, topicFor } from './words';
 
 describe('message encryption', () => {
   // RFC 8291, Appendix A: the worked example, byte for byte.
@@ -146,6 +147,49 @@ describe('sending', () => {
     expect(
       await sendPush(await subscriber(), message, keys, 'https://example.org/', at, { fetcher: hang, timeoutMs: 20 }),
     ).toEqual({ result: 'failed', reason: 'No answer from the push service' });
+  });
+});
+
+describe('the Topic header', () => {
+  const at = Date.UTC(2026, 11, 17, 21, 30);
+
+  it('goes out exactly as each kind’s message gives it', async () => {
+    const keys = await makeVapidKeys();
+    const sub = await subscriber();
+    for (const kind of NOTE_KINDS) {
+      let topic: string | undefined;
+      const fetcher = (async (_url: string, init: RequestInit) => {
+        topic = (init.headers as Record<string, string>).Topic;
+        return new Response(null, { status: 201 });
+      }) as unknown as typeof fetch;
+      expect((await sendPush(sub, messageFor(kind), keys, 'https://example.org/', at, { fetcher })).result).toBe('sent');
+      expect(topic, kind).toBe(topicFor(kind));
+      expect(isTopic(topic), kind).toBe(true);
+    }
+  });
+
+  it('is never sent if it breaks the rule: refused at once, with nothing asked of the push service', async () => {
+    const keys = await makeVapidKeys();
+    let asked = 0;
+    const fetcher = (async () => {
+      asked++;
+      return new Response(null, { status: 201 });
+    }) as unknown as typeof fetch;
+    for (const topic of ['late nudge', 'x'.repeat(33), '']) {
+      const report = await sendPush(await subscriber(), { topic, ttl: 60, payload: {} }, keys, 'https://example.org/', at, { fetcher });
+      expect(report.result).toBe('refused');
+      expect(report.reason).toMatch(/^Bad Topic header/);
+    }
+    expect(asked).toBe(0);
+  });
+
+  it('a 400 from the push service is reported as refused, not as worth another try', async () => {
+    const keys = await makeVapidKeys();
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ reason: 'BadWebPushTopic' }), { status: 400 })) as unknown as typeof fetch;
+    expect(
+      await sendPush(await subscriber(), messageFor('nudge'), keys, 'https://example.org/', at, { fetcher }),
+    ).toEqual({ result: 'refused', status: 400, reason: 'BadWebPushTopic' });
   });
 });
 

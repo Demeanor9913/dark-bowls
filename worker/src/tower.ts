@@ -6,8 +6,9 @@
 //   "device:<id>"   one subscribed device: its push subscription, its toggles,
 //                   the kitchen time and the day's done flags
 //   "rung:<id>"     which bells have rung for that device today
-//   "tried:<id>"    when each bell last failed today, so it is retried gently
-//   "soon:<id>"     a kitchen bell asked for with "Ring in 2 minutes"
+//   "tried:<id>"    when each bell last failed today, so it is retried gently,
+//                   and which the push service refused, so they stop for the day
+//   "soon:<id>"     a bell asked for with "Ring in 2 minutes" (kitchen or late)
 //   "log:<id>"      the device's last ten send attempts, kept even if it is let go
 
 import {
@@ -17,6 +18,7 @@ import {
   KINDS,
   londonClock,
   markRung,
+  markStopped,
   markTried,
   nextRings,
   type DayFlags,
@@ -26,7 +28,7 @@ import {
   type Tried,
 } from './bells';
 import { isPushEndpoint, makeVapidKeys, type PushSubscriptionJson, type SendReport, type VapidKeys } from './webpush';
-import type { NoteKind } from './words';
+import { topicFor, type NoteKind } from './words';
 
 export interface Store {
   get<T>(key: string): Promise<T | undefined>;
@@ -46,6 +48,8 @@ export interface Attempt {
   at: number;
   kind: NoteKind;
   why: Why;
+  /** The Topic header it went out with, so a refusal can be read against it. */
+  topic: string;
   result: SendReport['result'];
   status?: number;
   reason?: string;
@@ -54,6 +58,14 @@ export interface Attempt {
 export const LOG_LENGTH = 10;
 /** "Ring in 2 minutes". */
 export const SOON_MS = 2 * 60_000;
+/** The bells "Ring in 2 minutes" can ring. Dawn is left out: it is tested by "Send a test" well enough. */
+export const SOON_KINDS: Kind[] = ['kitchen', 'nudge'];
+
+/** A bell asked for with "Ring in 2 minutes". Kept before the late bell could be asked for, kind was always the kitchen. */
+interface Soon {
+  at: number;
+  kind?: Kind;
+}
 /** A ring asked for but missed (no cron run) is dropped after this long. */
 const SOON_LATE_MS = 15 * 60_000;
 
@@ -149,7 +161,7 @@ export class Tower {
 
     if (m[2]) {
       if (request.method !== 'POST') return json({ error: 'Not allowed.' }, 405);
-      return m[2] === '/test' ? this.test(id) : this.soon(id);
+      return m[2] === '/test' ? this.test(id) : this.soon(id, request);
     }
     if (request.method === 'GET') return this.status(id);
     if (request.method === 'PUT') return this.put(id, request);
@@ -206,7 +218,7 @@ export class Tower {
     } catch (e) {
       report = { result: 'failed', reason: (e instanceof Error ? e.message : String(e)).slice(0, 120) };
     }
-    const entry: Attempt = { at: this.now(), kind, why, result: report.result };
+    const entry: Attempt = { at: this.now(), kind, why, topic: topicFor(kind), result: report.result };
     if (report.status !== undefined) entry.status = report.status;
     if (report.reason !== undefined) entry.reason = report.reason;
     const log = (await this.store.get<Attempt[]>(`log:${id}`)) ?? [];
@@ -222,28 +234,51 @@ export class Tower {
     const now = { date: clock.date, time: `${pad(Math.floor(clock.minutes / 60))}:${pad(clock.minutes % 60)}` };
     if (!device) return json({ known: false, now, log });
     const rung = (await this.store.get<Rung>(`rung:${id}`)) ?? null;
-    const soon = (await this.store.get<{ at: number }>(`soon:${id}`)) ?? null;
+    const tried = (await this.store.get<Tried>(`tried:${id}`)) ?? null;
+    const soon = (await this.store.get<Soon>(`soon:${id}`)) ?? null;
     return json({
       known: true,
       now,
       prefs: device.prefs,
       kitchen: device.kitchen,
       today: device.today,
-      next: nextRings(clock, device.prefs, device.kitchen, device.today, rung),
+      next: nextRings(clock, device.prefs, device.kitchen, device.today, rung, tried),
       rung: rung?.date === clock.date ? rung.kinds : [],
+      stopped: tried?.date === clock.date ? (tried.stopped ?? []) : [],
       soon: soon?.at ?? null,
+      soonKind: soon ? (soon.kind ?? 'kitchen') : null,
       seen: device.seen,
       log,
     });
   }
 
-  /** "Ring in 2 minutes": a real kitchen bell, sent by the minute's cron run like any other. */
-  private async soon(id: string): Promise<Response> {
+  /**
+   * "Ring in 2 minutes": a real bell, sent by the minute's cron run like any
+   * other. The body may name the bell ({"kind": "nudge"}); with none, it is
+   * the kitchen, as before.
+   */
+  private async soon(id: string, request: Request): Promise<Response> {
+    const text = await request.text();
+    if (text.length > MAX_BODY) return json({ error: 'Too large.' }, 413);
+    let kind: Kind = 'kitchen';
+    if (text.trim()) {
+      let value: unknown;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        return json({ error: 'Not JSON.' }, 400);
+      }
+      const asked = (value as { kind?: unknown } | null)?.kind;
+      if (asked !== undefined) {
+        if (!SOON_KINDS.includes(asked as Kind)) return json({ error: 'Not a bell that can be rung early.' }, 400);
+        kind = asked as Kind;
+      }
+    }
     const device = await this.store.get<Device>(`device:${id}`);
     if (!device) return json({ result: 'unknown' }, 404);
     const at = this.now() + SOON_MS;
-    await this.store.put(`soon:${id}`, { at });
-    return json({ at });
+    await this.store.put<Soon>(`soon:${id}`, { at, kind });
+    return json({ at, kind });
   }
 
   private async test(id: string): Promise<Response> {
@@ -261,8 +296,9 @@ export class Tower {
   /**
    * Run each minute: rings every bell that is due, on every device. One
    * device's trouble never stops the others, and a bell that fails waits a few
-   * minutes before it is tried again, so a push service that refuses is not
-   * asked forty-five times in a row.
+   * minutes before it is tried again, so a push service in trouble is not
+   * asked forty-five times in a row. A bell the push service refuses outright
+   * (a 400: the request itself is wrong) is not tried again that day.
    */
   async tick(): Promise<{ rung: number }> {
     const devices = await this.store.list<Device>({ prefix: 'device:' });
@@ -276,7 +312,7 @@ export class Tower {
         const clock = londonClock(new Date(this.now()));
         const rung = (await this.store.get<Rung>(`rung:${id}`)) ?? null;
         const tried = (await this.store.get<Tried>(`tried:${id}`)) ?? null;
-        const soon = (await this.store.get<{ at: number }>(`soon:${id}`)) ?? null;
+        const soon = (await this.store.get<Soon>(`soon:${id}`)) ?? null;
         const due = dueBells(clock, device.prefs, device.kitchen, device.today, rung, tried);
         const soonDue = soon !== null && this.now() >= soon.at;
         if (due.length === 0 && !soonDue) continue;
@@ -285,7 +321,7 @@ export class Tower {
         if (soonDue) {
           await this.store.delete(`soon:${id}`);
           if (this.now() - soon.at < SOON_LATE_MS) {
-            const report = await this.attempt(id, device, 'kitchen', 'soon', keys);
+            const report = await this.attempt(id, device, soon.kind ?? 'kitchen', 'soon', keys);
             if (report.result === 'gone') {
               await this.forget(id, true);
               continue;
@@ -296,10 +332,12 @@ export class Tower {
 
         const sent: Kind[] = [];
         const failed: Kind[] = [];
+        const refused: Kind[] = [];
         let gone = false;
         for (const kind of due) {
           const report = await this.attempt(id, device, kind, 'scheduled', keys);
           if (report.result === 'sent') sent.push(kind);
+          else if (report.result === 'refused') refused.push(kind);
           else if (report.result === 'gone') {
             gone = true;
             break;
@@ -313,7 +351,13 @@ export class Tower {
           await this.store.put(`rung:${id}`, markRung(rung, clock.date, sent));
           count += sent.length;
         }
-        if (failed.length > 0) await this.store.put(`tried:${id}`, markTried(tried, clock, failed));
+        if (failed.length > 0 || refused.length > 0) {
+          let next = tried;
+          if (failed.length > 0) next = markTried(next, clock, failed);
+          // Refused outright: logged this once, and not asked again until tomorrow.
+          if (refused.length > 0) next = markStopped(next, clock, refused);
+          await this.store.put(`tried:${id}`, next);
+        }
       } catch {
         // Storage trouble for this device alone; the next minute tries again.
       }

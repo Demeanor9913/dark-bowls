@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { dueBells, isDone, londonClock, markRung, type DayFlags, type Prefs } from './bells';
-import { noteFor } from './words';
+import { dueBells, isDone, KINDS, londonClock, markRung, markStopped, markTried, nextRings, type DayFlags, type Prefs } from './bells';
+import { SOON_KINDS } from './tower';
+import { isTopic } from './webpush';
+import { messageFor, NOTE_KINDS, noteFor, topicFor } from './words';
 
 const all: Prefs = { pledge: true, kitchen: true, nudge: true };
 const at = (iso: string) => londonClock(new Date(iso));
@@ -104,5 +106,50 @@ describe('the words', () => {
       expect(note.body.length).toBeLessThanOrEqual(90);
       expect(`${note.title} ${note.body}`).not.toMatch(/fail|lazy|weak|shame|guilt|fat|weight|again\?|!/i);
     }
+  });
+});
+
+describe('the Topic headers', () => {
+  // A Web Push Topic: at most 32 characters, only A-Z, a-z, 0-9, hyphen and underscore.
+  const RULE = /^[A-Za-z0-9_-]{1,32}$/;
+
+  it('cover every kind the Worker can send: the three bells, the test, and "Ring in 2 minutes"', () => {
+    expect([...NOTE_KINDS].sort()).toEqual([...KINDS, 'test'].sort());
+    for (const kind of SOON_KINDS) expect(NOTE_KINDS).toContain(kind);
+  });
+
+  it('all keep the rule, and differ from one another', () => {
+    for (const kind of NOTE_KINDS) {
+      const topic = messageFor(kind).topic;
+      expect(topic, kind).toBe(topicFor(kind));
+      expect(topic, kind).toMatch(RULE);
+      expect(topic.length, kind).toBeLessThanOrEqual(32);
+      expect(isTopic(topic), kind).toBe(true);
+    }
+    expect(new Set(NOTE_KINDS.map(topicFor)).size).toBe(NOTE_KINDS.length);
+  });
+
+  it('are checked by the same rule before sending', () => {
+    expect(isTopic('a')).toBe(true);
+    expect(isTopic('A-z_0-9')).toBe(true);
+    expect(isTopic('x'.repeat(32))).toBe(true);
+    expect(isTopic('x'.repeat(33))).toBe(false);
+    expect(isTopic('')).toBe(false);
+    for (const bad of ['late nudge', 'late.nudge', 'late:nudge', 'late/nudge', 'late=', 'café', 'a+b']) {
+      expect(isTopic(bad), bad).toBe(false);
+    }
+  });
+});
+
+describe('a refused bell', () => {
+  it('is left out for the rest of the day, keeps the other bells’ retry times, and returns the next day', () => {
+    const at = (time: string, date = '2026-12-17') => ({ date, minutes: Number(time.slice(0, 2)) * 60 + Number(time.slice(3)) });
+    let tried = markTried(null, at('20:00'), ['kitchen']);
+    tried = markStopped(tried, at('21:30'), ['nudge']);
+    tried = markTried(tried, at('21:31'), ['kitchen']);
+    expect(tried).toEqual({ date: '2026-12-17', at: { kitchen: 21 * 60 + 31 }, stopped: ['nudge'] });
+    expect(dueBells(at('21:40'), all, '20:00', null, null, tried)).toEqual([]);
+    expect(nextRings(at('21:40'), all, '20:00', null, null, tried)[2]).toMatchObject({ kind: 'nudge', today: 'stopped' });
+    expect(dueBells(at('21:30', '2026-12-18'), all, '20:00', null, null, tried)).toEqual(['nudge']);
   });
 });

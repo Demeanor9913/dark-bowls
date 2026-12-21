@@ -2,6 +2,7 @@
 // in the app's voice: terse, sombre, second person, never shaming.
 
 import type { Kind } from './bells';
+import type { PushMessage } from './webpush';
 
 export interface Note {
   title: string;
@@ -46,4 +47,30 @@ export function ttlFor(kind: NoteKind): number {
   if (kind === 'pledge') return 4 * 3600;
   if (kind === 'test') return 600;
   return 3600;
+}
+
+/** Every kind of note the Worker can send: the three bells and "Send a test". */
+export const NOTE_KINDS = Object.keys(NOTES) as NoteKind[];
+
+/**
+ * The Web Push Topic header for each kind, written out rather than worked out,
+ * so it is plain what goes on the wire. A waiting message is replaced by a
+ * newer one with the same topic. Each must pass isTopic (webpush.ts): at most
+ * 32 characters of A-Z, a-z, 0-9, hyphen and underscore. bells.test.ts checks
+ * every one.
+ */
+const TOPICS: Record<NoteKind, string> = {
+  pledge: 'pledge',
+  kitchen: 'kitchen',
+  nudge: 'nudge',
+  test: 'test',
+};
+
+export function topicFor(kind: NoteKind): string {
+  return TOPICS[kind];
+}
+
+/** The whole message for one kind: what the Worker hands to sendPush. */
+export function messageFor(kind: NoteKind): PushMessage {
+  return { topic: topicFor(kind), ttl: ttlFor(kind), payload: noteFor(kind) };
 }

@@ -17,13 +17,14 @@ const TODAY: Record<string, string> = {
   ringing: 'ringing now',
   rung: 'rang today',
   done: 'silent today: done',
+  stopped: 'stopped today: the push service refused it',
   passed: 'missed today',
   off: 'switched off',
 };
 
 const WHY: Record<string, string> = { scheduled: 'at its hour', soon: 'ring in 2 minutes', test: 'test' };
 
-const RESULT: Record<string, string> = { sent: 'sent', failed: 'failed', gone: 'withdrawn' };
+const RESULT: Record<string, string> = { sent: 'sent', failed: 'failed', refused: 'refused', gone: 'withdrawn' };
 
 const yesNo = (v: boolean | undefined) => (v ? 'yes' : 'no');
 
@@ -65,16 +66,16 @@ export function TowerStatus() {
     void ask();
   }, [ask]);
 
-  async function onSoon() {
+  async function onSoon(kind: bells.SoonKind) {
     setBusy(true);
     setNote('');
-    const r = await bells.ringSoon();
+    const r = await bells.ringSoon(kind);
     setBusy(false);
     if (r === 'unreachable') setNote('The bell-tower cannot be reached just now.');
     else if (r === 'failed') setNote('The bell-tower would not take the request. Ask for its status below.');
     else {
       setNote(
-        `The kitchen bell will ring at about ${new Date(r.at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}, from the bell-tower’s own minute run. Close the app now.`,
+        `${kind === 'nudge' ? 'The late bell' : 'The kitchen bell'} will ring at about ${new Date(r.at).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' })}, from the bell-tower’s own minute run. Close the app now.`,
       );
       void ask();
     }
@@ -86,9 +87,14 @@ export function TowerStatus() {
     <div className="tower">
       <h3>Bell-tower status</h3>
       <div className="pair">
-        <button className="button" type="button" onClick={() => void onSoon()} disabled={busy}>
+        <button className="button" type="button" onClick={() => void onSoon('kitchen')} disabled={busy}>
           Ring in 2 minutes
         </button>
+        <button className="button" type="button" onClick={() => void onSoon('nudge')} disabled={busy}>
+          Ring late nudge in 2 minutes
+        </button>
+      </div>
+      <div className="pair">
         <button className="button" type="button" onClick={() => void ask()} disabled={reply === 'loading'}>
           Ask again
         </button>
@@ -151,7 +157,7 @@ export function TowerStatus() {
                 ))}
                 {s.soon && (
                   <li>
-                    <span>Ring in 2 minutes</span>
+                    <span>Ring in 2 minutes: {NAMES[s.soonKind ?? 'kitchen']}</span>
                     <span className="hint">{when(s.soon)}</span>
                   </li>
                 )}
@@ -172,6 +178,7 @@ export function TowerStatus() {
                   </span>
                   <span className="hint">
                     {when(a.at)}
+                    {a.topic && ` · Topic ${a.topic}`}
                     {a.reason && ` · ${a.reason}`}
                   </span>
                 </li>
