@@ -110,29 +110,36 @@ describe('the words', () => {
 });
 
 describe('the Topic headers', () => {
-  // A Web Push Topic: at most 32 characters, only A-Z, a-z, 0-9, hyphen and underscore.
-  const RULE = /^[A-Za-z0-9_-]{1,32}$/;
+  // The Worker's own rule: exactly 4 or 8 characters, only A-Z, a-z, 0-9, hyphen and underscore.
+  const RULE = /^(?:[A-Za-z0-9_-]{4}|[A-Za-z0-9_-]{8})$/;
 
   it('cover every kind the Worker can send: the three bells, the test, and "Ring in 2 minutes"', () => {
     expect([...NOTE_KINDS].sort()).toEqual([...KINDS, 'test'].sort());
     for (const kind of SOON_KINDS) expect(NOTE_KINDS).toContain(kind);
   });
 
-  it('all keep the rule, and differ from one another', () => {
+  it('are exactly 4 or 8 characters of A-Z, a-z, 0-9, hyphen and underscore, and differ from one another', () => {
     for (const kind of NOTE_KINDS) {
       const topic = messageFor(kind).topic;
       expect(topic, kind).toBe(topicFor(kind));
       expect(topic, kind).toMatch(RULE);
-      expect(topic.length, kind).toBeLessThanOrEqual(32);
+      expect([4, 8], kind).toContain(topic.length);
       expect(isTopic(topic), kind).toBe(true);
     }
     expect(new Set(NOTE_KINDS.map(topicFor)).size).toBe(NOTE_KINDS.length);
   });
 
-  it('are checked by the same rule before sending', () => {
-    expect(isTopic('a')).toBe(true);
+  it('name the late bell "late"', () => {
+    expect(topicFor('nudge')).toBe('late');
+  });
+
+  it('are checked before sending, a length Apple cannot decode included', () => {
+    expect(isTopic('late')).toBe(true);
     expect(isTopic('A-z_0-9')).toBe(true);
+    expect(isTopic('pledge')).toBe(true);
     expect(isTopic('x'.repeat(32))).toBe(true);
+    for (const n of [1, 5, 9, 13, 29]) expect(isTopic('x'.repeat(n)), String(n)).toBe(false);
+    expect(isTopic('nudge')).toBe(false);
     expect(isTopic('x'.repeat(33))).toBe(false);
     expect(isTopic('')).toBe(false);
     for (const bad of ['late nudge', 'late.nudge', 'late:nudge', 'late/nudge', 'late=', 'café', 'a+b']) {

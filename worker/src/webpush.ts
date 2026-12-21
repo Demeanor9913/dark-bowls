@@ -177,11 +177,14 @@ export interface PushMessage {
 export type SendResult = 'sent' | 'gone' | 'refused' | 'failed';
 
 /**
- * The Web Push Topic rule (RFC 8030 section 5.4, and what Apple enforces): at
- * most 32 characters, from the URL-safe base64 alphabet.
+ * The Web Push Topic rule (RFC 8030 section 5.4): at most 32 characters, from
+ * the URL-safe base64 alphabet. Apple also decodes it as base64url, so a
+ * length one more than a multiple of 4 (which cannot be decoded) is refused
+ * with BadWebPushTopic; that is checked here too. The Worker's own topics are
+ * held to whole groups of 4 (words.ts).
  */
 export function isTopic(topic: unknown): topic is string {
-  return typeof topic === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(topic);
+  return typeof topic === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(topic) && topic.length % 4 !== 1;
 }
 
 /** What one attempt came to, kept in the bell-tower's log. */
