@@ -98,7 +98,7 @@ async function subscriber() {
 }
 
 describe('sending', () => {
-  const message = { topic: 'kitchen', ttl: 3600, payload: { title: 'x' } };
+  const message = { topic: 'shut', ttl: 3600, payload: { title: 'x' } };
   const at = Date.UTC(2026, 11, 17, 20, 0);
 
   it('reuses one VAPID token for an hour, as Apple asks, then makes a new one', async () => {
@@ -175,7 +175,7 @@ describe('the Topic header', () => {
       asked++;
       return new Response(null, { status: 201 });
     }) as unknown as typeof fetch;
-    for (const topic of ['late nudge', 'x'.repeat(33), '']) {
+    for (const topic of ['late nudge', 'nudge', 'x'.repeat(33), '']) {
       const report = await sendPush(await subscriber(), { topic, ttl: 60, payload: {} }, keys, 'https://example.org/', at, { fetcher });
       expect(report.result).toBe('refused');
       expect(report.reason).toMatch(/^Bad Topic header/);

@@ -227,7 +227,7 @@ describe('the status panel', () => {
       at: Date.parse('2026-12-17T20:40:00Z'),
       kind: 'kitchen',
       why: 'scheduled',
-      topic: 'kitchen',
+      topic: 'shut',
       result: 'failed',
       status: 403,
       reason: 'BadJwtToken',
@@ -310,7 +310,7 @@ describe('ring in two minutes', () => {
     expect(await tower.tick()).toEqual({ rung: 1 });
     expect(sent).toEqual(['nudge@device-1']);
     const s = (await (await call('GET', `/devices/${ID}`)).json()) as Record<string, any>;
-    expect(s.log[0]).toMatchObject({ kind: 'nudge', why: 'soon', topic: 'nudge', result: 'sent' });
+    expect(s.log[0]).toMatchObject({ kind: 'nudge', why: 'soon', topic: 'late', result: 'sent' });
     expect(s.rung).toEqual([]);
   });
 
@@ -352,7 +352,7 @@ describe('a bell the push service refuses', () => {
       at: Date.parse('2026-12-17T21:30:00Z'),
       kind: 'nudge',
       why: 'scheduled',
-      topic: 'nudge',
+      topic: 'late',
       result: 'refused',
       status: 400,
       reason: 'BadWebPushTopic',

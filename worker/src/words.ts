@@ -55,14 +55,18 @@ export const NOTE_KINDS = Object.keys(NOTES) as NoteKind[];
 /**
  * The Web Push Topic header for each kind, written out rather than worked out,
  * so it is plain what goes on the wire. A waiting message is replaced by a
- * newer one with the same topic. Each must pass isTopic (webpush.ts): at most
- * 32 characters of A-Z, a-z, 0-9, hyphen and underscore. bells.test.ts checks
- * every one.
+ * newer one with the same topic.
+ *
+ * Each is exactly 4 or 8 characters of A-Z, a-z, 0-9, hyphen and underscore.
+ * Apple reads the topic as base64url and refused "nudge" (5 characters: one
+ * more than a multiple of 4, which no base64 decodes) with BadWebPushTopic,
+ * while 4, 6 and 7 went through. Whole groups of 4 leave no doubt.
+ * bells.test.ts checks every one.
  */
 const TOPICS: Record<NoteKind, string> = {
-  pledge: 'pledge',
-  kitchen: 'kitchen',
-  nudge: 'nudge',
+  pledge: 'dawn',
+  kitchen: 'shut',
+  nudge: 'late',
   test: 'test',
 };
 
