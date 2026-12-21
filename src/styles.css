@@ -1770,6 +1770,11 @@ input::placeholder {
   border-top: 1px solid var(--line);
 }
 
+/* The two "Ring … in 2 minutes" buttons wrap differently; keep them one height. */
+.tower .pair {
+  align-items: stretch;
+}
+
 .tower h3,
 .tower h4 {
   margin: var(--space-xs) 0 0;

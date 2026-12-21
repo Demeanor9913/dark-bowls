@@ -7,7 +7,7 @@
 
 import { Tower, type Send } from './tower';
 import { sendPush } from './webpush';
-import { noteFor, ttlFor } from './words';
+import { messageFor } from './words';
 
 export interface Env {
   BELLS: DurableObjectNamespace;
@@ -76,7 +76,7 @@ export class Bells implements DurableObject {
   constructor(state: DurableObjectState, env: Env) {
     const storage = state.storage;
     const send: Send = (sub, kind, keys) =>
-      sendPush(sub, { topic: kind, ttl: ttlFor(kind), payload: noteFor(kind) }, keys, env.APP_URL);
+      sendPush(sub, messageFor(kind), keys, env.APP_URL);
     this.tower = new Tower(
       {
         get: (key) => storage.get(key),

@@ -162,14 +162,27 @@ export async function encrypt(sub: PushSubscriptionJson, plaintext: Uint8Array, 
 // ── Sending ──────────────────────────────────────────────────────────────────
 
 export interface PushMessage {
-  /** Collapses waiting messages of the same kind on the push service (a short word). */
+  /** Collapses waiting messages of the same kind on the push service. Must pass isTopic. */
   topic: string;
   /** Seconds the push service should keep trying before the message is no longer worth showing. */
   ttl: number;
   payload: unknown;
 }
 
-export type SendResult = 'sent' | 'gone' | 'failed';
+/**
+ * sent: the push service took it. gone: the subscription is withdrawn.
+ * refused: the request itself was wrong (a 400, or a topic that would be), so
+ * sending it again would only be refused again. failed: worth another try.
+ */
+export type SendResult = 'sent' | 'gone' | 'refused' | 'failed';
+
+/**
+ * The Web Push Topic rule (RFC 8030 section 5.4, and what Apple enforces): at
+ * most 32 characters, from the URL-safe base64 alphabet.
+ */
+export function isTopic(topic: unknown): topic is string {
+  return typeof topic === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(topic);
+}
 
 /** What one attempt came to, kept in the bell-tower's log. */
 export interface SendReport {
@@ -231,6 +244,10 @@ export async function sendPush(
   now = Date.now(),
   options: { cache?: VapidCache; fetcher?: typeof fetch; timeoutMs?: number } = {},
 ): Promise<SendReport> {
+  if (!isTopic(message.topic)) {
+    // Never sent: the push service would answer 400 BadWebPushTopic.
+    return { result: 'refused', reason: `Bad Topic header: ${JSON.stringify(String(message.topic)).slice(0, 60)}` };
+  }
   const cache = options.cache ?? sharedCache;
   const fetcher = options.fetcher ?? fetch;
   let body: Uint8Array;
@@ -263,6 +280,9 @@ export async function sendPush(
   const reason = res.ok ? undefined : await reasonOf(res);
   // The subscription has been withdrawn (permission revoked, app removed).
   if (res.status === 404 || res.status === 410) return { result: 'gone', status: res.status, reason };
+  // A malformed request (Apple's BadWebPushTopic, BadExpirationDate and the
+  // like) will be refused however often it is sent.
+  if (res.status === 400) return { result: 'refused', status: res.status, reason };
   return { result: res.ok ? 'sent' : 'failed', status: res.status, reason };
 }
 

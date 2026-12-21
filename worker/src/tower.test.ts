@@ -227,6 +227,7 @@ describe('the status panel', () => {
       at: Date.parse('2026-12-17T20:40:00Z'),
       kind: 'kitchen',
       why: 'scheduled',
+      topic: 'kitchen',
       result: 'failed',
       status: 403,
       reason: 'BadJwtToken',
@@ -261,7 +262,10 @@ describe('ring in two minutes', () => {
     const { call, tower, sent, setNow } = setup();
     setNow('2026-12-17T14:00:00Z');
     await call('PUT', `/devices/${ID}`, body({ today: { ...body().today, pledged: true, closed: true } }));
-    expect(await (await call('POST', `/devices/${ID}/soon`)).json()).toEqual({ at: Date.parse('2026-12-17T14:02:00Z') });
+    expect(await (await call('POST', `/devices/${ID}/soon`)).json()).toEqual({
+      at: Date.parse('2026-12-17T14:02:00Z'),
+      kind: 'kitchen',
+    });
     setNow('2026-12-17T14:01:00Z');
     expect(await tower.tick()).toEqual({ rung: 0 });
     setNow('2026-12-17T14:02:00Z');
@@ -290,5 +294,96 @@ describe('ring in two minutes', () => {
     const { call } = setup();
     expect((await call('POST', `/devices/${ID}/soon`)).status).toBe(404);
     expect((await call('GET', `/devices/${ID}/soon`)).status).toBe(405);
+  });
+
+  it('rings the late bell when asked for it, even with the day at rest, and leaves its 21:30 ring alone', async () => {
+    const { call, tower, sent, setNow } = setup();
+    setNow('2026-12-17T14:00:00Z');
+    await call('PUT', `/devices/${ID}`, body({ today: { ...body().today, pledged: true, closed: true, rested: true } }));
+    expect(await (await call('POST', `/devices/${ID}/soon`, { kind: 'nudge' })).json()).toEqual({
+      at: Date.parse('2026-12-17T14:02:00Z'),
+      kind: 'nudge',
+    });
+    const waiting = (await (await call('GET', `/devices/${ID}`)).json()) as Record<string, any>;
+    expect(waiting.soonKind).toBe('nudge');
+    setNow('2026-12-17T14:02:00Z');
+    expect(await tower.tick()).toEqual({ rung: 1 });
+    expect(sent).toEqual(['nudge@device-1']);
+    const s = (await (await call('GET', `/devices/${ID}`)).json()) as Record<string, any>;
+    expect(s.log[0]).toMatchObject({ kind: 'nudge', why: 'soon', topic: 'nudge', result: 'sent' });
+    expect(s.rung).toEqual([]);
+  });
+
+  it('refuses a bell it cannot ring early', async () => {
+    const { call } = setup();
+    await call('PUT', `/devices/${ID}`, body());
+    for (const kind of ['pledge', 'test', 'nonsense', 3]) {
+      expect((await call('POST', `/devices/${ID}/soon`, { kind })).status).toBe(400);
+    }
+  });
+
+  it('reads a ring asked for before it could name its bell as the kitchen', async () => {
+    const { call, tower, sent, store, setNow } = setup();
+    setNow('2026-12-17T14:00:00Z');
+    await call('PUT', `/devices/${ID}`, body());
+    store.data.set(`soon:${ID}`, { at: Date.parse('2026-12-17T14:02:00Z') });
+    setNow('2026-12-17T14:02:00Z');
+    await tower.tick();
+    expect(sent).toEqual(['kitchen@device-1']);
+  });
+});
+
+describe('a bell the push service refuses', () => {
+  const refuseLate = (kind: string): SendReport =>
+    kind === 'nudge' ? { result: 'refused', status: 400, reason: 'BadWebPushTopic' } : { result: 'sent', status: 201 };
+
+  it('is logged once and not tried again that day, then rings the next', async () => {
+    const { call, tower, sent, setNow } = setup(refuseLate);
+    await call('PUT', `/devices/${ID}`, body({ today: { ...body().today, pledged: true, closed: true } }));
+    for (let m = 0; m < 50; m++) {
+      setNow(new Date(Date.parse('2026-12-17T21:30:00Z') + m * 60_000).toISOString());
+      await tower.tick();
+    }
+    expect(sent).toEqual(['nudge@device-1']);
+    setNow('2026-12-17T22:30:00Z');
+    const s = (await (await call('GET', `/devices/${ID}`)).json()) as Record<string, any>;
+    expect(s.log).toHaveLength(1);
+    expect(s.log[0]).toEqual({
+      at: Date.parse('2026-12-17T21:30:00Z'),
+      kind: 'nudge',
+      why: 'scheduled',
+      topic: 'nudge',
+      result: 'refused',
+      status: 400,
+      reason: 'BadWebPushTopic',
+    });
+    expect(s.stopped).toEqual(['nudge']);
+    expect(s.next.find((n: { kind: string }) => n.kind === 'nudge')).toEqual({
+      kind: 'nudge',
+      time: '21:30',
+      date: '2026-12-18',
+      today: 'stopped',
+    });
+
+    // The next day starts afresh.
+    await call('PUT', `/devices/${ID}`, body({ today: { date: '2026-12-18', pledged: true, closed: true, rested: false } }));
+    setNow('2026-12-18T21:30:00Z');
+    await tower.tick();
+    expect(sent).toEqual(['nudge@device-1', 'nudge@device-1']);
+  });
+
+  it('does not stop the other bells, nor a failing bell’s five-minute retries', async () => {
+    const { call, tower, sent, setNow } = setup((kind) =>
+      kind === 'pledge' ? { result: 'refused', status: 400, reason: 'BadWebPushTopic' } : { result: 'failed', status: 503 },
+    );
+    // Dawn's window (06:30-07:14) and the kitchen's, moved to 06:40, overlap.
+    await call('PUT', `/devices/${ID}`, body({ kitchen: '06:40' }));
+    for (let m = 0; m < 20; m++) {
+      setNow(new Date(Date.parse('2026-12-17T06:30:00Z') + m * 60_000).toISOString());
+      await tower.tick();
+    }
+    // Dawn once at 06:30; the kitchen at 06:40, 06:45.
+    expect(sent.filter((k) => k.startsWith('pledge'))).toHaveLength(1);
+    expect(sent.filter((k) => k.startsWith('kitchen'))).toHaveLength(2);
   });
 });

@@ -83,10 +83,15 @@ export interface Rung {
 /** After a failed try, a bell waits this long before it is tried again. */
 export const RETRY_GAP_MINUTES = 5;
 
-/** When each bell last failed today (London minutes), so a failing push service is not hammered. */
+/**
+ * When each bell last failed today (London minutes), so a failing push service
+ * is not hammered, and which bells the push service refused outright (a 400):
+ * those are not tried again until the next day.
+ */
 export interface Tried {
   date: string;
   at: Partial<Record<Kind, number>>;
+  stopped?: Kind[];
 }
 
 /**
@@ -104,8 +109,9 @@ export function dueBells(
 ): Kind[] {
   const already = rung?.date === clock.date ? rung.kinds : [];
   const failedAt = tried?.date === clock.date ? tried.at : {};
+  const stopped = tried?.date === clock.date ? (tried.stopped ?? []) : [];
   return KINDS.filter((kind) => {
-    if (!prefs[kind] || already.includes(kind)) return false;
+    if (!prefs[kind] || already.includes(kind) || stopped.includes(kind)) return false;
     const late = clock.minutes - minutesOf(timeOf(kind, kitchen));
     if (late < 0 || late >= LATE_LIMIT_MINUTES) return false;
     const last = failedAt[kind];
@@ -122,10 +128,20 @@ export function markRung(rung: Rung | null, date: string, kinds: Kind[]): Rung {
 
 /** Notes the bells that failed this minute. */
 export function markTried(tried: Tried | null, clock: LondonClock, kinds: Kind[]): Tried {
-  const before = tried?.date === clock.date ? tried.at : {};
-  const at = { ...before };
+  const today = tried?.date === clock.date ? tried : null;
+  const at = { ...today?.at };
   for (const kind of kinds) at[kind] = clock.minutes;
-  return { date: clock.date, at };
+  return today?.stopped ? { date: clock.date, at, stopped: today.stopped } : { date: clock.date, at };
+}
+
+/** Notes the bells the push service refused this minute: they are not tried again today. */
+export function markStopped(tried: Tried | null, clock: LondonClock, kinds: Kind[]): Tried {
+  const today = tried?.date === clock.date ? tried : null;
+  return {
+    date: clock.date,
+    at: { ...today?.at },
+    stopped: [...new Set([...(today?.stopped ?? []), ...kinds])],
+  };
 }
 
 /** The calendar day after a YYYY-MM-DD date. */
@@ -134,7 +150,7 @@ export function nextDate(date: string): string {
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
 
-export type TodayState = 'waiting' | 'ringing' | 'rung' | 'done' | 'passed' | 'off';
+export type TodayState = 'waiting' | 'ringing' | 'rung' | 'done' | 'stopped' | 'passed' | 'off';
 
 export interface NextRing {
   kind: Kind;
@@ -153,8 +169,10 @@ export function nextRings(
   kitchen: string,
   flags: DayFlags | null,
   rung: Rung | null,
+  tried: Tried | null = null,
 ): NextRing[] {
   const already = rung?.date === clock.date ? rung.kinds : [];
+  const stopped = tried?.date === clock.date ? (tried.stopped ?? []) : [];
   return KINDS.map((kind) => {
     const time = timeOf(kind, kitchen);
     if (!prefs[kind]) return { kind, time, date: null, today: 'off' };
@@ -162,6 +180,7 @@ export function nextRings(
     let today: TodayState;
     if (already.includes(kind)) today = 'rung';
     else if (isDone(kind, clock.date, flags)) today = 'done';
+    else if (stopped.includes(kind)) today = 'stopped';
     else if (late >= LATE_LIMIT_MINUTES) today = 'passed';
     else if (late >= 0) today = 'ringing';
     else today = 'waiting';

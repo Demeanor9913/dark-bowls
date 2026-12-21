@@ -230,8 +230,11 @@ export interface TowerStatus {
   today?: DayFlags | null;
   next?: { kind: BellKind; time: string; date: string | null; today: string }[];
   rung?: BellKind[];
+  /** Bells the push service refused today (a 400): not tried again until tomorrow. */
+  stopped?: BellKind[];
   soon?: number | null;
-  log: { at: number; kind: string; why: string; result: string; status?: number; reason?: string }[];
+  soonKind?: BellKind | null;
+  log: { at: number; kind: string; why: string; topic?: string; result: string; status?: number; reason?: string }[];
 }
 
 export type StatusReply =
@@ -265,13 +268,16 @@ export async function towerStatus(): Promise<StatusReply> {
   return { kind: 'ok', status, subscribed: sub !== null && Notification.permission === 'granted' };
 }
 
-/** "Ring in 2 minutes": the bell-tower sends a real kitchen bell from its next cron runs. */
-export async function ringSoon(): Promise<{ at: number } | 'unreachable' | 'failed'> {
+/** The bells "Ring in 2 minutes" can ask for. */
+export type SoonKind = Extract<BellKind, 'kitchen' | 'nudge'>;
+
+/** "Ring in 2 minutes": the bell-tower sends a real bell (the kitchen, or the late one) from its next cron runs. */
+export async function ringSoon(kind: SoonKind = 'kitchen'): Promise<{ at: number } | 'unreachable' | 'failed'> {
   const synced = await sync(true);
   if (synced === 'unreachable') return 'unreachable';
   const id = readLocal().deviceId;
   if (!id) return 'failed';
-  const res = await call('POST', `/devices/${id}/soon`);
+  const res = await call('POST', `/devices/${id}/soon`, { kind });
   if (!res) return 'unreachable';
   if (!res.ok) return 'failed';
   try {
